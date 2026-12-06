@@ -11,11 +11,36 @@
   const BTN = 36, GAP = 8;
   // HUD-style kunai (same turquoise as the menu)
   const KUNAI = '<svg viewBox="0 0 36 36" width="100%" height="100%" aria-hidden="true"><circle cx="18" cy="18" r="16.5" fill="#03060b" stroke="#22e6ff" stroke-width="1.3"/><circle cx="18" cy="18" r="13.6" fill="none" stroke="#22e6ff" stroke-opacity=".28" stroke-width=".8" stroke-dasharray="2.2 2.6"/><circle cx="18" cy="8.6" r="2.6" fill="none" stroke="#22e6ff" stroke-width="1.5"/><rect x="17.1" y="11" width="1.8" height="3.6" fill="#22e6ff"/><path d="M18 14.2 L12.8 21.6 L18 30.2 Z" fill="#22e6ff"/><path d="M18 14.2 L23.2 21.6 L18 30.2 Z" fill="#0b9fb3"/></svg>';
+  const KUNAI_RED = KUNAI.replace(/#22e6ff/g, '#ff2b1c').replace(/#0b9fb3/g, '#b3170c');
+  // Pick icon by the brightness of the pin picture's bottom-right corner (light → cyan, dark → red).
+  const lum = new Map();
+  function tone(c, cb) {
+    const img = c.querySelector('img[src*="i.pinimg.com"]');
+    if (!img) return cb(false);
+    const src = img.currentSrc || img.src;
+    if (lum.has(src)) return cb(lum.get(src));
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      try {
+        const cv = document.createElement('canvas'); cv.width = cv.height = 8;
+        const x = cv.getContext('2d', { willReadFrequently: true });
+        const w = im.naturalWidth, h = im.naturalHeight;
+        x.drawImage(im, w * 0.6, h * 0.55, w * 0.4, h * 0.45, 0, 0, 8, 8);
+        const d = x.getImageData(0, 0, 8, 8).data; let t = 0;
+        for (let i = 0; i < d.length; i += 4) t += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+        const light = t / 64 > 140; lum.set(src, light); cb(light);
+      } catch (e) { cb(false); }
+    };
+    im.onerror = () => cb(false);
+    im.src = src;
+  }
   const CSS = `
     :host{all:initial;direction:ltr}
     .b{position:fixed;z-index:2147483646;pointer-events:auto;width:${BTN}px;height:${BTN}px;border-radius:50%;cursor:pointer;display:none;
       filter:drop-shadow(0 0 6px #22e6ff88) drop-shadow(0 2px 6px #000a);transition:transform .12s,box-shadow .12s}
     .b.on{display:block}
+    .b.red{filter:drop-shadow(0 0 6px #ff2b1c88) drop-shadow(0 2px 6px #000a)}
+    .b.red:hover{filter:drop-shadow(0 0 10px #ff2b1cdd) drop-shadow(0 2px 6px #000a)}
     .b:hover{transform:scale(1.1);filter:drop-shadow(0 0 10px #22e6ffdd) drop-shadow(0 2px 6px #000a)}
     .b svg{display:block}
     .m{position:fixed;z-index:2147483647;pointer-events:auto;width:212px;padding:8px;display:none;flex-direction:column;gap:6px;
@@ -108,6 +133,12 @@
     btn.style.left = Math.round(right - BTN) + 'px';
     btn.style.top = Math.round(Math.max(m.top + 8, top)) + 'px';
     btn.classList.add('on');
+    const cc = card;
+    tone(cc, light => {
+      if (cc !== card) return;
+      const red = !light;
+      if (btn.classList.contains('red') !== red) { btn.classList.toggle('red', red); btn.innerHTML = red ? KUNAI_RED : KUNAI; }
+    });
     if (menu.classList.contains('on')) placeMenu();
   }
 
