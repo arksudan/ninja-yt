@@ -151,8 +151,9 @@
     const res = performance.getEntriesByType('resource').map(e => e.name)
       .filter(n => /v\d*\.pinimg\.com\/videos\/.+\.(m3u8|mp4)/.test(n));
     const last = res.pop();
-    // ..._360w.m3u8 is one quality; the master playlist (all qualities) drops the suffix
-    return last ? last.replace(/_\d+w\.m3u8/, '.m3u8') : null;
+    // ..._360w.m3u8 / ..._audio.m3u8 are single tracks; the master playlist (all video
+    // qualities + the audio) is the same name without the suffix
+    return last ? last.replace(/\/([0-9a-f]{16,})_[^/]*\.m3u8(\?.*)?$/, '/$1.m3u8') : null;
   }
 
   function build(c) {
