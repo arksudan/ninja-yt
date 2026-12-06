@@ -6,14 +6,14 @@
   const SIZES = [['originals', 'ORIGINAL'], ['736x', '736'], ['474x', '474'], ['236x', '236']];
   const ICON = chrome.runtime.getURL('icon48.png');
   const CSS = `
-    :host{all:initial}
-    .b{position:absolute;top:8px;right:8px;z-index:30;width:34px;height:34px;border-radius:50%;cursor:pointer;
+    :host{all:initial;direction:ltr}
+    .b{position:absolute;top:10px;left:50%;margin-left:-17px;z-index:30;width:34px;height:34px;border-radius:50%;cursor:pointer;
       background:#03060bcc url(${ICON}) center/24px no-repeat;border:1px solid #22e6ff88;box-shadow:0 0 10px #22e6ff44;
       opacity:0;transition:opacity .15s,transform .15s}
     .b.show,.b.open{opacity:1}
     .b:hover{transform:scale(1.08);box-shadow:0 0 14px #22e6ffaa}
-    .m{position:absolute;top:48px;right:8px;z-index:31;width:210px;padding:8px;display:none;flex-direction:column;gap:6px;
-      background:#03060bf2;border:1px solid #1d4a5c;font:11px "SF Mono",Menlo,monospace;color:#cfe9f2;
+    .m{position:absolute;top:52px;left:50%;margin-left:-105px;z-index:31;width:210px;max-width:calc(100% - 12px);padding:8px;display:none;flex-direction:column;gap:6px;
+      background:#03060bf2;border:1px solid #1d4a5c;font:11px "SF Mono",Menlo,monospace;direction:ltr;text-align:left;color:#cfe9f2;
       clip-path:polygon(0 0,calc(100% - 9px) 0,100% 9px,100% 100%,9px 100%,0 calc(100% - 9px));box-shadow:0 10px 30px #000a}
     .m.open{display:flex}
     .h{font-size:9px;letter-spacing:.22em;color:#22e6ff;margin-top:2px}
@@ -50,22 +50,17 @@
     if (!hasVideo) return null;
     const res = performance.getEntriesByType('resource').map(e => e.name)
       .filter(n => /v\d*\.pinimg\.com\/videos\/.+\.(m3u8|mp4)/.test(n));
-    const master = res.filter(n => /\.m3u8/.test(n) && !/_\d+w\.m3u8|\/\d+p\//.test(n));
-    return master.pop() || res.pop() || null;
+    const last = res.pop();
+    // ..._360w.m3u8 is one quality; the master playlist (all qualities) drops the suffix
+    return last ? last.replace(/_\d+w\.m3u8/, '.m3u8') : null;
   }
 
-  function cardFor(img) {
-    return img.closest('[data-grid-item]') || img.closest('[data-test-id="pin"]') ||
-      img.closest('[data-test-id*="closeup"]') || img.closest('[data-test-id="pin-closeup-image"]') || img.parentElement;
+  function cardFor(el) {
+    return el.closest('[data-test-id="closeup-image"]') || el.closest('[data-test-id*="closeup-body-image"]') ||
+      el.closest('[data-test-id*="closeup"]') || el.parentElement;
   }
 
-  function pinUrl(card) {
-    const a = card.querySelector('a[href*="/pin/"]') || (location.pathname.includes('/pin/') ? { href: location.href } : null);
-    return a ? a.href.split('?')[0] : location.href;
-  }
-
-  function attach(img) {
-    const card = cardFor(img);
+  function attach(card) {
     if (!card || card.__ninja) return;
     card.__ninja = true;
     if (getComputedStyle(card).position === 'static') card.style.position = 'relative';
@@ -94,14 +89,17 @@
     }
 
     function build() {
-      const src = bestSrc(img);
-      const title = (img.alt || document.title || 'pinterest').replace(/\s+/g, ' ').slice(0, 80);
+      const img = [...card.querySelectorAll('img[src*="i.pinimg.com"]')].sort((a, b) => b.width - a.width)[0];
+      const poster = card.querySelector('video[poster*="i.pinimg.com"]')?.poster;
+      const src = img ? bestSrc(img) : poster;
+      const label = card.querySelector('a[href*="/pin/"]')?.getAttribute('aria-label') || '';
+      const title = (img?.alt || label || document.title || 'pinterest').replace(/\s+/g, ' ').slice(0, 80);
       const video = findVideo(card);
       menu.innerHTML = `
         ${video ? `<div class="h">▸ VIDEO</div><div class="r" id="vq"><div class="o v" data-q="best">BEST</div></div>` : ''}
-        <div class="h">▸ IMAGE</div>
-        <div class="r">${SIZES.map(([s, l]) => `<div class="o" data-s="${s}">${l}</div>`).join('')}</div>
-        <div class="s"></div>`;
+        ${src ? `<div class="h">▸ IMAGE</div>
+        <div class="r">${SIZES.map(([s, l]) => `<div class="o" data-s="${s}">${l}</div>`).join('')}</div>` : ''}
+        <div class="s">${!video && !src ? 'hover the pin until it plays, then try again' : ''}</div>`;
       status = menu.querySelector('.s');
       menu.querySelectorAll('[data-s]').forEach(o => o.onclick = async e => {
         stop(e);
@@ -133,12 +131,16 @@
   }
 
   function scan() {
-    document.querySelectorAll('img[src*="i.pinimg.com"]').forEach(img => {
-      if (img.__ninjaSeen) return;
-      const w = img.getBoundingClientRect().width;
-      if (w < 120) return;
-      img.__ninjaSeen = true;
-      attach(img);
+    // every pin card in a grid (image or video)
+    document.querySelectorAll('[data-grid-item], [data-test-id="pin"]').forEach(c => {
+      if (!c.closest('[data-grid-item] [data-grid-item]')) attach(c.closest('[data-grid-item]') || c);
+    });
+    // big images outside grids (the opened pin page)
+    document.querySelectorAll('img[src*="i.pinimg.com"], video').forEach(el => {
+      if (el.closest('[data-grid-item]') || el.__ninjaSeen) return;
+      if (el.getBoundingClientRect().width < 200) return;
+      el.__ninjaSeen = true;
+      attach(cardFor(el));
     });
   }
   scan();
