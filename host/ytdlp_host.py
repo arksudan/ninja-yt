@@ -49,13 +49,44 @@ def fix_url(url):
     return url, []
 
 
-def ytdlp(args, url):
+class Run:
+    def __init__(self, code, out, err):
+        self.returncode, self.stdout, self.stderr = code, out, err
+
+
+def stream(cmd):
+    """Run yt-dlp and send {'progress': pct, 'part': n} lines to Chrome while it downloads."""
+    import tempfile
+    with tempfile.TemporaryFile('w+') as ef:
+        pr = subprocess.Popen(cmd + ['--progress', '--newline', '--progress-template', 'download:NJP %(progress._percent_str)s'],
+                              stdout=subprocess.PIPE, stderr=ef, text=True, bufsize=1)
+        out, part, last = [], 1, -1.0
+        for line in pr.stdout:
+            if line.startswith('NJP'):
+                try:
+                    pct = float(line[3:].strip().rstrip('%'))
+                except ValueError:
+                    continue
+                if pct + 30 < last:
+                    part += 1
+                if int(pct) != int(last) or pct >= 100:
+                    send({'progress': round(pct, 1), 'part': part})
+                last = pct
+            else:
+                out.append(line)
+        pr.wait()
+        ef.seek(0)
+        return Run(pr.returncode, ''.join(out), ef.read())
+
+
+def ytdlp(args, url, progress=False):
     """Run yt-dlp; if the site wants a login, retry with Chrome's cookies."""
     url, extra_args = fix_url(url)
     base = [YTDLP, '--ffmpeg-location', FFMPEG, '--no-playlist', '--no-warnings'] + extra_args
-    p = subprocess.run(base + args + [url], capture_output=True, text=True)
+    run = stream if progress else (lambda c: subprocess.run(c, capture_output=True, text=True))
+    p = run(base + args + [url])
     if p.returncode != 0 and NEEDS_LOGIN.search(p.stderr or ''):
-        p = subprocess.run(base + ['--cookies-from-browser', 'chrome'] + args + [url], capture_output=True, text=True)
+        p = run(base + ['--cookies-from-browser', 'chrome'] + args + [url])
     return p
 
 
@@ -158,7 +189,7 @@ def media(msg):
         args += ['-f', sel, '--merge-output-format', vf]
         if vf in ('mp4', 'mov'):
             args += ['--remux-video', vf]
-    p = ytdlp(args, url)
+    p = ytdlp(args, url, progress=True)
     if p.returncode != 0:
         return {'ok': False, 'error': err(p)}
     path = (p.stdout.strip().splitlines() or [''])[-1]

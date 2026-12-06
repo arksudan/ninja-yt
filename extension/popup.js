@@ -174,7 +174,7 @@ function renderLog(jobs) {
   const tag = { run: 'RUN', done: 'OK', err: 'ERR' };
   log.innerHTML = jobs.slice().reverse().map(j => `
     <div class="j ${j.state}"><span class="s">${tag[j.state]}</span>
-    <div class="b">${esc(j.label)} · ${esc(j.title)}<small>${esc(j.state === 'run' ? 'downloading…' : j.text || '')}</small></div></div>`).join('');
+    <div class="b">${esc(j.label)} · ${esc(j.title)}<small>${esc(j.state === 'run' ? (j.pct == null ? 'starting…' : (j.part > 1 ? 'part ' + j.part + ' · ' : '') + (j.pct >= 100 ? 'merging…' : 'downloading…')) : j.text || '')}</small>${j.state === 'run' ? `<div class="pg"><div class="pb"><i style="width:${Math.min(100, j.pct || 0)}%"></i></div><span>${(j.pct || 0).toFixed(0)}%</span></div>` : ''}</div></div>`).join('');
 }
 $('clear').onclick = () => send({ type: 'clear' });
 

@@ -1,11 +1,14 @@
 // Ninja YT background worker: runs downloads so they keep going after the popup closes.
 const HOST = 'com.ytdlp.downloader';
 
-function native(msg) {
+function native(msg, onProgress) {
   return new Promise(resolve => {
     let done = false;
     const port = chrome.runtime.connectNative(HOST);
-    port.onMessage.addListener(r => { done = true; resolve(r); port.disconnect(); });
+    port.onMessage.addListener(r => {
+      if ('progress' in r && !('ok' in r)) { onProgress && onProgress(r); return; }
+      done = true; resolve(r); port.disconnect();
+    });
     port.onDisconnect.addListener(() => {
       if (!done) resolve({ ok: false, error: chrome.runtime.lastError?.message || 'native host disconnected' });
     });
@@ -40,7 +43,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       jobs.push({ id, label: m.label, title: m.title || m.msg.url, state: 'run', t: Date.now() });
       await putJobs(jobs);
       reply({ id });
-      const r = await native(m.msg);
+      const r = await native(m.msg, p => patchJob(id, { pct: p.progress, part: p.part }));
       await patchJob(id, { state: r.ok ? 'done' : 'err', text: r.ok ? r.files.join(', ') : r.error });
       chrome.notifications.create(id, {
         type: 'basic', iconUrl: 'icon128.png',

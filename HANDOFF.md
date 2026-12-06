@@ -1,4 +1,4 @@
-# Ninja YT — Handoff (v3.2)
+# Ninja YT — Handoff (v3.3)
 
 Chrome MV3 extension + Python native-messaging host that runs **yt-dlp** to download
 video / audio / thumbnails / subtitles (YouTube, Instagram, Facebook, Vimeo, any yt-dlp site)
