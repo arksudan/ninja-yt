@@ -215,6 +215,16 @@ async function checkUpdate(force) {
 async function boot() {
   if (!HAS_CHROME) return;
   checkUpdate(false).catch(() => {});
+  $('updBtn').onclick = async () => {
+    const b = $('updBtn'); if (b.dataset.busy) return; b.dataset.busy = 1;
+    const done = t => { b.textContent = t; setTimeout(() => { b.textContent = '⟳ UPDATE'; delete b.dataset.busy; }, 2500); };
+    b.textContent = 'CHECKING…';
+    const u = await send({ type: 'update', apply: true });
+    if (!u || !u.ok) return done('✗ ' + ((u && u.error) || 'failed').slice(0, 24));
+    await chrome.storage.local.remove('updCheck');
+    if (u.updated) { b.textContent = '✓ RELOADING'; setTimeout(() => chrome.runtime.reload(), 400); }
+    else done('✓ LATEST');
+  };
   $('ver').onclick = () => { $('ver').textContent = 'checking…'; checkUpdate(true).catch(() => {}); };
   const v = chrome.runtime.getManifest().version;
   if (!chrome.storage || !chrome.scripting) {
