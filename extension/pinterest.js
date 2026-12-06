@@ -1,8 +1,10 @@
 // Ninja YT — download button on every Pinterest pin (images in several sizes, videos in several qualities).
 // One floating button follows the pin under the mouse, so Pinterest re-rendering its cards cannot remove it.
 (() => {
-  if (window.__ninjaPin && document.getElementById('ninja-yt-pin')) return;
-  window.__ninjaPin = true;
+  // Newest copy wins: after an extension update the old script may still be alive in this tab.
+  const GEN = Symbol('ninja');
+  window.__ninjaPinGen = GEN;
+  const alive = () => window.__ninjaPinGen === GEN;
   document.querySelectorAll('#ninja-yt-pin, .ninja-yt-host').forEach(n => n.remove());
 
   const SIZES = [['originals', 'ORIGINAL'], ['736x', '736'], ['474x', '474'], ['236x', '236']];
@@ -11,12 +13,12 @@
   const KUNAI = '<svg viewBox="0 0 36 36" width="100%" height="100%" aria-hidden="true"><circle cx="18" cy="18" r="16.5" fill="#03060b" stroke="#22e6ff" stroke-width="1.3"/><circle cx="18" cy="18" r="13.6" fill="none" stroke="#22e6ff" stroke-opacity=".28" stroke-width=".8" stroke-dasharray="2.2 2.6"/><circle cx="18" cy="8.6" r="2.6" fill="none" stroke="#22e6ff" stroke-width="1.5"/><rect x="17.1" y="11" width="1.8" height="3.6" fill="#22e6ff"/><path d="M18 14.2 L12.8 21.6 L18 30.2 Z" fill="#22e6ff"/><path d="M18 14.2 L23.2 21.6 L18 30.2 Z" fill="#0b9fb3"/></svg>';
   const CSS = `
     :host{all:initial;direction:ltr}
-    .b{position:fixed;z-index:2147483646;width:${BTN}px;height:${BTN}px;border-radius:50%;cursor:pointer;display:none;
+    .b{position:fixed;z-index:2147483646;pointer-events:auto;width:${BTN}px;height:${BTN}px;border-radius:50%;cursor:pointer;display:none;
       filter:drop-shadow(0 0 6px #22e6ff88) drop-shadow(0 2px 6px #000a);transition:transform .12s,box-shadow .12s}
     .b.on{display:block}
     .b:hover{transform:scale(1.1);filter:drop-shadow(0 0 10px #22e6ffdd) drop-shadow(0 2px 6px #000a)}
     .b svg{display:block}
-    .m{position:fixed;z-index:2147483647;width:212px;padding:8px;display:none;flex-direction:column;gap:6px;
+    .m{position:fixed;z-index:2147483647;pointer-events:auto;width:212px;padding:8px;display:none;flex-direction:column;gap:6px;
       background:#03060bf2;border:1px solid #1d4a5c;font:11px "SF Mono",Menlo,monospace;color:#cfe9f2;text-align:left;
       clip-path:polygon(0 0,calc(100% - 9px) 0,100% 9px,100% 100%,9px 100%,0 calc(100% - 9px));box-shadow:0 10px 30px #000a}
     .m.on{display:flex}
@@ -48,7 +50,20 @@
   const root = host.attachShadow({ mode: 'closed' });
   root.innerHTML = `<style>${CSS}</style><div class="b" title="Ninja YT — download">${KUNAI}</div><div class="m"></div>`;
   const btn = root.querySelector('.b'), menu = root.querySelector('.m');
-  const mount = () => { if (!host.isConnected) document.documentElement.appendChild(host); };
+  // Show it in the browser's top layer: page-wide filters (Dark Reader "Filter" mode inverts
+  // the whole page) do not reach the top layer, so the colours stay turquoise.
+  const TOP = typeof host.showPopover === 'function';
+  host.style.cssText = 'position:fixed;inset:0;width:0;height:0;margin:0;padding:0;border:0;background:transparent;overflow:visible;pointer-events:none;color-scheme:normal';
+  if (TOP) host.setAttribute('popover', 'manual');
+  const mount = () => {
+    if (!alive()) return;
+    if (!host.isConnected) document.documentElement.appendChild(host);
+    if (TOP && !host.matches(':popover-open')) { try { host.showPopover(); } catch (e) {} }
+    if (!TOP) {   // old browsers: undo a page-wide invert filter on our button
+      const f = getComputedStyle(document.documentElement).filter;
+      host.style.filter = /invert/.test(f) ? f : '';
+    }
+  };
   mount();
 
   let card = null, menuCard = null, hideT = 0, status = null;
@@ -109,7 +124,7 @@
     btn.classList.remove('on'); menu.classList.remove('on'); card = null;
   }
 
-  const onOver = e => { try { over(e); } catch (err) { console.warn('[Ninja YT]', err); } };
+  const onOver = e => { if (!alive()) return; try { over(e); } catch (err) { console.warn('[Ninja YT]', err); } };
   document.addEventListener('mouseover', onOver, true);
   document.addEventListener('pointerover', onOver, true);
   setInterval(mount, 1500);   // Pinterest sometimes rebuilds the page; put the button back
