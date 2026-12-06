@@ -1,8 +1,9 @@
 // Ninja YT — download button on every Pinterest pin (images in several sizes, videos in several qualities).
 // One floating button follows the pin under the mouse, so Pinterest re-rendering its cards cannot remove it.
 (() => {
-  if (window.__ninjaPin) return;
+  if (window.__ninjaPin && document.getElementById('ninja-yt-pin')) return;
   window.__ninjaPin = true;
+  document.querySelectorAll('#ninja-yt-pin, .ninja-yt-host').forEach(n => n.remove());
 
   const SIZES = [['originals', 'ORIGINAL'], ['736x', '736'], ['474x', '474'], ['236x', '236']];
   const BTN = 36, GAP = 8;
@@ -54,8 +55,17 @@
   // A pin = a grid card, or the big media on an opened pin page.
   function pinFrom(el) {
     if (!el || el === host || !el.closest) return null;
-    const g = el.closest('[data-grid-item]');
+    const g = el.closest('[data-grid-item]') || el.closest('[data-test-id="pinWrapper"]') || el.closest('[data-test-id="pin"]');
     if (g) return g;
+    // fallback: nearest block that holds exactly one pin link and its picture
+    for (let n = el, i = 0; n && n !== document.body && i < 12; n = n.parentElement, i++) {
+      const links = new Set([...n.querySelectorAll('a[href*="/pin/"]')].map(a => a.getAttribute('href')));
+      if (links.size > 1) break;
+      if (links.size === 1 && n.querySelector('img[src*="i.pinimg.com"], video')) {
+        const r = n.getBoundingClientRect();
+        if (r.width < 700 && r.height < 1600) return n;
+      }
+    }
     const media = el.closest('[data-test-id*="closeup"]') || el.closest('[data-test-id="pin-closeup-image"]');
     if (media && media.querySelector('img[src*="i.pinimg.com"], video')) return media;
     return null;
@@ -97,7 +107,12 @@
     btn.classList.remove('on'); menu.classList.remove('on'); card = null;
   }
 
-  document.addEventListener('mouseover', e => {
+  const onOver = e => { try { over(e); } catch (err) { console.warn('[Ninja YT]', err); } };
+  document.addEventListener('mouseover', onOver, true);
+  document.addEventListener('pointerover', onOver, true);
+  setInterval(mount, 1500);   // Pinterest sometimes rebuilds the page; put the button back
+
+  function over(e) {
     const path = e.composedPath ? e.composedPath() : [];
     if (path.includes(host)) { clearTimeout(hideT); return; }
     const c = pinFrom(e.target);
@@ -111,7 +126,7 @@
       clearTimeout(hideT);
       hideT = setTimeout(() => hide(false), 250);
     }
-  }, true);
+  }
   addEventListener('scroll', () => { if (card) place(); }, { passive: true, capture: true });
   addEventListener('resize', () => { if (card) place(); });
 

@@ -74,3 +74,11 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     return true;
   }
 });
+
+// After install / update / reload, open Pinterest tabs still run the old (dead) script:
+// put the fresh one in so the pin button keeps working without a page refresh.
+chrome.runtime.onInstalled.addListener(async () => {
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({ url: chrome.runtime.getManifest().content_scripts[0].matches }); } catch (e) {}
+  for (const t of tabs) chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['pinterest.js'] }).catch(() => {});
+});
