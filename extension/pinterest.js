@@ -12,23 +12,24 @@
   // HUD-style kunai (same turquoise as the menu)
   const KUNAI = '<svg viewBox="0 0 36 36" width="100%" height="100%" aria-hidden="true"><circle cx="18" cy="18" r="16.5" fill="#03060b" stroke="#22e6ff" stroke-width="1.3"/><circle cx="18" cy="18" r="13.6" fill="none" stroke="#22e6ff" stroke-opacity=".28" stroke-width=".8" stroke-dasharray="2.2 2.6"/><circle cx="18" cy="8.6" r="2.6" fill="none" stroke="#22e6ff" stroke-width="1.5"/><rect x="17.1" y="11" width="1.8" height="3.6" fill="#22e6ff"/><path d="M18 14.2 L12.8 21.6 L18 30.2 Z" fill="#22e6ff"/><path d="M18 14.2 L23.2 21.6 L18 30.2 Z" fill="#0b9fb3"/></svg>';
   const KUNAI_RED = KUNAI.replace(/#22e6ff/g, '#ff2b1c').replace(/#0b9fb3/g, '#b3170c');
-  // Pick icon by the brightness of the pin picture's bottom-right corner (light → cyan, dark → red).
+  // Pick icon by the whole picture's tone: mostly light pixels → cyan, mostly dark → red.
+  // Videos use their poster (= first frame); the 16x16 downscale acts as a blur.
   const lum = new Map();
   function tone(c, cb) {
+    const v = c.querySelector('video');
     const img = c.querySelector('img[src*="i.pinimg.com"]');
-    if (!img) return cb(false);
-    const src = img.currentSrc || img.src;
+    const src = (v && v.poster) || (img && (img.currentSrc || img.src));
+    if (!src) return cb(false);
     if (lum.has(src)) return cb(lum.get(src));
     const im = new Image(); im.crossOrigin = 'anonymous';
     im.onload = () => {
       try {
-        const cv = document.createElement('canvas'); cv.width = cv.height = 8;
+        const N = 16, cv = document.createElement('canvas'); cv.width = cv.height = N;
         const x = cv.getContext('2d', { willReadFrequently: true });
-        const w = im.naturalWidth, h = im.naturalHeight;
-        x.drawImage(im, w * 0.6, h * 0.55, w * 0.4, h * 0.45, 0, 0, 8, 8);
-        const d = x.getImageData(0, 0, 8, 8).data; let t = 0;
-        for (let i = 0; i < d.length; i += 4) t += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
-        const light = t / 64 > 140; lum.set(src, light); cb(light);
+        x.drawImage(im, 0, 0, N, N);
+        const d = x.getImageData(0, 0, N, N).data; let light = 0;
+        for (let i = 0; i < d.length; i += 4) if (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2] > 128) light++;
+        const r = light > (N * N) / 2; lum.set(src, r); cb(r);
       } catch (e) { cb(false); }
     };
     im.onerror = () => cb(false);
