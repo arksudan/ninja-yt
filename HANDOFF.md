@@ -1,4 +1,4 @@
-# Ninja YT — Handoff (v3.1)
+# Ninja YT — Handoff (v3.2)
 
 Chrome MV3 extension + Python native-messaging host that runs **yt-dlp** to download
 video / audio / thumbnails / subtitles (YouTube, Instagram, Facebook, Vimeo, any yt-dlp site)
@@ -6,7 +6,10 @@ and Pinterest images/videos via a hover button on every pin.
 
 Repo: private GitHub `arksudan/ninja-yt`, branch `main`.
 
-## Open bug to fix
+## Status (v3.2)
+The host now finds yt-dlp and ffmpeg at runtime: `shutil.which`, plus a PATH that includes `/opt/homebrew/bin` and `/usr/local/bin`. `install.sh` installs the deps, rewrites the shebang to the local python, runs chmod +x, and writes the host manifest for Chrome, Brave, Edge and Arc. The friend steps are in `FRIEND-SETUP.md`.
+
+## Open bug to fix (friend: video download error)
 It works on the original Mac, but **a friend installed it and it fails**. The cause has not been diagnosed yet.
 Get the exact symptom from the friend first: the popup's link status (LINKING / red), the log error text, and their Mac type.
 

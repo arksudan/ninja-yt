@@ -2,7 +2,18 @@
 """Ninja YT native host: talks to the Chrome extension and runs yt-dlp."""
 import sys, json, struct, subprocess, os, re
 
-YTDLP = '/opt/homebrew/bin/yt-dlp'
+import shutil
+BINS = ['/opt/homebrew/bin', '/usr/local/bin', os.path.expanduser('~/.local/bin'), '/usr/bin']
+# Chrome starts the host with a bare PATH: add the usual install dirs so yt-dlp/ffmpeg are found.
+os.environ['PATH'] = os.pathsep.join(BINS + [os.environ.get('PATH', '')])
+
+
+def find(name):
+    return shutil.which(name) or name
+
+
+YTDLP = find('yt-dlp')
+FFMPEG = find('ffmpeg')
 OUT = os.path.expanduser('~/Downloads')
 VF = {'mp4', 'mkv', 'webm', 'mov'}
 AF = {'mp3', 'm4a', 'wav', 'flac', 'opus'}
@@ -41,7 +52,7 @@ def fix_url(url):
 def ytdlp(args, url):
     """Run yt-dlp; if the site wants a login, retry with Chrome's cookies."""
     url, extra_args = fix_url(url)
-    base = [YTDLP, '--ffmpeg-location', '/opt/homebrew/bin', '--no-playlist', '--no-warnings'] + extra_args
+    base = [YTDLP, '--ffmpeg-location', FFMPEG, '--no-playlist', '--no-warnings'] + extra_args
     p = subprocess.run(base + args + [url], capture_output=True, text=True)
     if p.returncode != 0 and NEEDS_LOGIN.search(p.stderr or ''):
         p = subprocess.run(base + ['--cookies-from-browser', 'chrome'] + args + [url], capture_output=True, text=True)
@@ -69,6 +80,8 @@ def new_files(before):
 
 
 def info(url):
+    if not shutil.which(YTDLP):
+        return {'ok': False, 'error': 'yt-dlp not found: run  brew install yt-dlp'}
     p = ytdlp(['-J'], url)
     if p.returncode != 0:
         return {'ok': False, 'error': err(p)}
@@ -125,6 +138,8 @@ def update(apply):
 
 
 def media(msg):
+    if not shutil.which(FFMPEG):
+        return {'ok': False, 'error': 'ffmpeg not found: run  brew install ffmpeg'}
     url = msg['url']
     args = ['-P', OUT, '-o', outname(msg), '--print', 'after_move:filepath']
     if msg['action'] == 'audio':
