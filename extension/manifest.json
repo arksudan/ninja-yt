@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Ninja YT",
-  "version": "2.2",
+  "version": "2.3",
   "description": "Ninja YT — download video, audio, images, thumbnails and subtitles from YouTube, Pinterest, Instagram, Facebook, Vimeo and any site via yt-dlp",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5bKyuCMeNYp+byObXJ3wVu8hcxG7B7IsZv/SdCe2CiOxidIsLTfUW2qtJlX/2mNY1c2pEbG1UBFIr1MyUPTeQou3Lh/YtEe4/dtJ2dJ2EdU+SqU77izRqZLCzKLTQRcqeIzLjlMiurvl7m/qQ+GoXgqfsyNjuhE8ET064ZKpp1f0VAEFTs5xDizgtRV9KPhOAhDoa3TMTgZ7zpOrOs4Vq/Jz3WR8VONdJoB6ANT7xKMiHJz2VSD3jQ1uGyX44lD/5v5cvLgpYqaukGA9M2uBBjk2DOFekFEsBeGcq7VWmmlkHw4vlwS6XK06QdH+mgl71H3EiO7/hnnW0kTReE0fXQIDAQAB",
   "permissions": [
