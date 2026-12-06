@@ -1,0 +1,78 @@
+{
+  "manifest_version": 3,
+  "name": "Ninja YT",
+  "version": "2.1",
+  "description": "Ninja YT — download video, audio, images, thumbnails and subtitles from YouTube, Pinterest, Instagram, Facebook, Vimeo and any site via yt-dlp",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5bKyuCMeNYp+byObXJ3wVu8hcxG7B7IsZv/SdCe2CiOxidIsLTfUW2qtJlX/2mNY1c2pEbG1UBFIr1MyUPTeQou3Lh/YtEe4/dtJ2dJ2EdU+SqU77izRqZLCzKLTQRcqeIzLjlMiurvl7m/qQ+GoXgqfsyNjuhE8ET064ZKpp1f0VAEFTs5xDizgtRV9KPhOAhDoa3TMTgZ7zpOrOs4Vq/Jz3WR8VONdJoB6ANT7xKMiHJz2VSD3jQ1uGyX44lD/5v5cvLgpYqaukGA9M2uBBjk2DOFekFEsBeGcq7VWmmlkHw4vlwS6XK06QdH+mgl71H3EiO7/hnnW0kTReE0fXQIDAQAB",
+  "permissions": [
+    "nativeMessaging",
+    "activeTab",
+    "scripting",
+    "storage",
+    "notifications",
+    "downloads"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Ninja YT",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.pinterest.ae/*",
+        "https://*.pinterest.at/*",
+        "https://*.pinterest.ca/*",
+        "https://*.pinterest.ch/*",
+        "https://*.pinterest.cl/*",
+        "https://*.pinterest.co.kr/*",
+        "https://*.pinterest.co.uk/*",
+        "https://*.pinterest.com.au/*",
+        "https://*.pinterest.com.br/*",
+        "https://*.pinterest.com.mx/*",
+        "https://*.pinterest.com/*",
+        "https://*.pinterest.cz/*",
+        "https://*.pinterest.de/*",
+        "https://*.pinterest.dk/*",
+        "https://*.pinterest.es/*",
+        "https://*.pinterest.fr/*",
+        "https://*.pinterest.ie/*",
+        "https://*.pinterest.it/*",
+        "https://*.pinterest.jp/*",
+        "https://*.pinterest.nz/*",
+        "https://*.pinterest.ph/*",
+        "https://*.pinterest.pt/*",
+        "https://*.pinterest.ru/*",
+        "https://*.pinterest.se/*"
+      ],
+      "js": [
+        "pinterest.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icon48.png"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
+}

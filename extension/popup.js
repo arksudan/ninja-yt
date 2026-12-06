@@ -1,0 +1,243 @@
+// Ninja YT popup
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return localStorage[k] || d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage[k] = v; } catch (e) {} },
+};
+const HAS_CHROME = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id;
+let cur = { url: null, title: '', info: null };
+
+// ---------- page scan (runs inside the web page) ----------
+function scanPage() {
+  const map = new Map();
+  const abs = u => { try { return new URL(u, location.href).href; } catch (e) { return null; } };
+  const pats = [
+    /youtube\.com\/(watch\?.*v=|shorts\/|live\/)[\w-]{11}/, /youtu\.be\/[\w-]{11}/,
+    /instagram\.com\/(?:[\w.]+\/)?(p|reel|reels|tv)\/[\w-]+/, /facebook\.com\/.*(\/videos\/|watch\/?\?v=|\/reel\/|\/share\/[rv]\/)/,
+    /fb\.watch\//, /tiktok\.com\/@[^/]+\/video\/\d+/, /vimeo\.com\/\d+/, /(twitter|x)\.com\/[^/]+\/status\/\d+/,
+    /dailymotion\.com\/video\//, /twitch\.tv\/(videos\/\d+|[^/]+\/clip\/)/, /reddit\.com\/r\/[^/]+\/comments\//, /pinterest\.[a-z.]+\/pin\/[\w-]+/, /pin\.it\/\w+/,
+    /\.(mp4|webm|m3u8|mov|mkv)(\?|$)/i,
+  ];
+  const ytId = u => { const m = u.match(/(?:[?&]v=|shorts\/|live\/|youtu\.be\/|embed\/)([\w-]{11})/); return m && m[1]; };
+  const norm = u => {
+    const id = /youtu\.?be/.test(u) && ytId(u);
+    if (id) return 'https://www.youtube.com/watch?v=' + id;
+    try { const x = new URL(u); x.hash = ''; return x.href; } catch (e) { return u; }
+  };
+  const add = (u, title, thumb, kind) => {
+    if (!u || /^(blob|data|javascript):/.test(u)) return;
+    u = norm(u);
+    title = (title || '').trim().replace(/\s+/g, ' ').slice(0, 110);
+    const id = ytId(u);
+    thumb = thumb && /^https?:/.test(thumb) ? thumb : (id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : '');
+    const e = map.get(u);
+    if (e) { if (!e.title && title) e.title = title; if (!e.thumb && thumb) e.thumb = thumb; return; }
+    map.set(u, { url: u, title, thumb, kind });
+  };
+  add(location.href, document.title, document.querySelector('meta[property="og:image"]')?.content, 'page');
+  document.querySelectorAll('video').forEach(v => {
+    const s = v.currentSrc || v.src || v.querySelector('source')?.src;
+    if (s && /^https?:/.test(s)) add(abs(s), document.title, v.poster, 'file');
+  });
+  document.querySelectorAll('iframe[src]').forEach(f => {
+    let s = abs(f.src); if (!s) return;
+    s = s.replace(/player\.vimeo\.com\/video\//, 'vimeo.com/');
+    if (pats.some(p => p.test(s))) add(s, f.title, '', 'embed');
+  });
+  document.querySelectorAll('a[href]').forEach(a => {
+    const h = abs(a.getAttribute('href'));
+    if (!h || !pats.some(p => p.test(h))) return;
+    const img = a.querySelector('img');
+    const t = a.getAttribute('aria-label') || a.title || a.innerText || img?.alt || '';
+    add(h, t, img?.currentSrc || img?.src, 'link');
+  });
+  return [...map.values()].slice(0, 80);
+}
+
+// ---------- helpers ----------
+const fmtDur = s => {
+  if (!s) return '';
+  s = Math.round(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
+};
+const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function send(msg) {
+  return new Promise(res => {
+    if (!HAS_CHROME) return res({ ok: false, error: 'preview mode' });
+    chrome.runtime.sendMessage(msg, r => res(r || { ok: false, error: chrome.runtime.lastError?.message || 'no reply' }));
+  });
+}
+
+// ---------- targets list ----------
+let targets = [];
+function renderTargets() {
+  $('tcount').textContent = targets.length;
+  const box = $('targets');
+  if (!targets.length) { box.innerHTML = '<div class="empty">NO VIDEOS DETECTED</div>'; return; }
+  box.innerHTML = targets.map((t, i) => `
+    <div class="t${t.url === cur.url ? ' sel' : ''}" data-i="${i}">
+      <div class="tt" style="${t.thumb ? `background-image:url('${esc(t.thumb)}')` : ''}"></div>
+      <div class="tx"><div class="tn" dir="auto">${esc(t.title || t.url)}</div>
+      <div class="tk"><b>${t.kind === 'page' ? 'THIS PAGE' : t.kind.toUpperCase()}</b> · ${esc(host(t.url))}</div></div>
+    </div>`).join('');
+  box.querySelectorAll('.t').forEach(el => el.onclick = () => select(targets[+el.dataset.i]));
+}
+
+// ---------- preview ----------
+function setThumb(src) {
+  const box = $('thumbBox'), img = $('thumb');
+  if (!src) { box.classList.remove('has'); img.removeAttribute('src'); return; }
+  img.onload = () => box.classList.add('has');
+  img.onerror = () => box.classList.remove('has');
+  img.src = src;
+}
+
+function fillQuality(heights) {
+  const q = $('q'), want = store.get('q', 'best');
+  q.innerHTML = '<option value="best">BEST</option>' + (heights || []).map(h => `<option value="${h}">${h}p</option>`).join('');
+  q.value = [...q.options].some(o => o.value === want) ? want : 'best';
+}
+
+function fillSubs(info) {
+  const sl = $('sl'), subs = info?.subs || [], auto = info?.auto || [];
+  if (!subs.length && !auto.length) { sl.innerHTML = '<option value="">— none found —</option>'; $('bSubs').disabled = true; return; }
+  $('bSubs').disabled = false;
+  const opt = (k, a) => `<option value="${a ? 'a' : 'm'}:${esc(k)}">${esc(k)}${a ? ' (auto)' : ''}</option>`;
+  sl.innerHTML = (subs.length ? `<optgroup label="SUBTITLES">${subs.map(k => opt(k, 0)).join('')}</optgroup>` : '') +
+                 (auto.length ? `<optgroup label="AUTO-GENERATED">${auto.map(k => opt(k, 1)).join('')}</optgroup>` : '');
+  const pref = store.get('sl', '');
+  const lang = info.lang || 'en';
+  const pick = [pref, 'm:' + pref.slice(2), 'm:' + lang, 'm:en', 'a:' + lang + '-orig', 'a:' + lang, 'a:en']
+    .find(v => v && [...sl.options].some(o => o.value === v));
+  sl.value = pick || sl.options[0].value;
+}
+
+async function select(t) {
+  cur = { url: t.url, title: t.title, info: null };
+  renderTargets();
+  setThumb(t.thumb);
+  $('title').textContent = t.title || t.url;
+  $('meta').textContent = host(t.url);
+  $('site').textContent = 'SCANNING';
+  $('dur').textContent = '';
+  $('loadbar').classList.add('on');
+  fillQuality([]); fillSubs(null);
+  const r = await send({ type: 'info', url: t.url });
+  if (cur.url !== t.url) return;
+  $('loadbar').classList.remove('on');
+  if (!r.ok) {
+    $('site').textContent = 'NO MEDIA';
+    $('meta').textContent = 'yt-dlp: ' + (r.error || 'unsupported');
+    return;
+  }
+  cur.info = r;
+  cur.title = r.title || cur.title;
+  if (r.thumb) setThumb(r.thumb);
+  $('title').textContent = r.title || t.url;
+  $('site').textContent = (r.site || host(t.url)).toUpperCase();
+  $('meta').textContent = [r.uploader, host(t.url), r.heights?.[0] ? 'MAX ' + r.heights[0] + 'p' : ''].filter(Boolean).join(' · ');
+  $('dur').textContent = fmtDur(r.duration);
+  fillQuality(r.heights);
+  fillSubs(r);
+}
+
+// ---------- jobs ----------
+async function job(label, msg, btn) {
+  if (!cur.url) return;
+  btn.classList.add('flash'); setTimeout(() => btn.classList.remove('flash'), 250);
+  await send({ type: 'job', label, title: cur.title, msg: { url: cur.url, ...msg } });
+}
+$('bVideo').onclick = e => job('VIDEO ' + ($('q').value === 'best' ? 'BEST' : $('q').value + 'p') + ' ' + $('vf').value.toUpperCase(),
+  { action: 'video', q: $('q').value, vf: $('vf').value }, e.currentTarget);
+$('bAudio').onclick = e => job('AUDIO ' + $('af').value.toUpperCase(), { action: 'audio', af: $('af').value }, e.currentTarget);
+$('bThumb').onclick = async e => {
+  const t = targets.find(x => x.url === cur.url);
+  const pin = (cur.info?.thumb || t?.thumb || '');
+  if (/i\.pinimg\.com\//.test(pin)) {   // Pinterest: grab the original image directly
+    const btn = e.currentTarget; btn.classList.add('flash'); setTimeout(() => btn.classList.remove('flash'), 250);
+    let r = await send({ type: 'dl', url: pin.replace(/(i\.pinimg\.com\/)[^/]+\//, '$1originals/'), name: cur.title });
+    if (!r.ok) r = await send({ type: 'dl', url: pin.replace(/(i\.pinimg\.com\/)[^/]+\//, '$1736x/'), name: cur.title });
+    return;
+  }
+  job('THUMBNAIL', { action: 'thumb' }, e.currentTarget);
+};
+$('bSubs').onclick = e => {
+  const v = $('sl').value; if (!v) return;
+  job('SUBS ' + v.slice(2), { action: 'subs', lang: v.slice(2), auto: v[0] === 'a' }, e.currentTarget);
+};
+
+function renderLog(jobs) {
+  const log = $('log');
+  if (!jobs || !jobs.length) { log.innerHTML = '<div class="empty">IDLE · files go to ~/Downloads</div>'; return; }
+  const tag = { run: 'RUN', done: 'OK', err: 'ERR' };
+  log.innerHTML = jobs.slice().reverse().map(j => `
+    <div class="j ${j.state}"><span class="s">${tag[j.state]}</span>
+    <div class="b">${esc(j.label)} · ${esc(j.title)}<small>${esc(j.state === 'run' ? 'downloading…' : j.text || '')}</small></div></div>`).join('');
+}
+$('clear').onclick = () => send({ type: 'clear' });
+
+// ---------- prefs ----------
+for (const id of ['q', 'vf', 'af', 'sl']) {
+  const el = $(id);
+  if (id !== 'q' && id !== 'sl') el.value = store.get(id, el.value);
+  el.addEventListener('change', () => store.set(id, el.value));
+}
+
+// ---------- boot ----------
+function fatal(msg) {
+  const link = $('link'); link.className = 'link bad'; link.querySelector('span').textContent = 'ERROR';
+  $('targets').innerHTML = `<div class="empty" style="color:#ff2b1c">${esc(msg)}</div>`;
+  $('title').textContent = msg;
+}
+async function checkUpdate(force) {
+  const box = $('upd'), v = chrome.runtime.getManifest().version;
+  $('ver').textContent = 'v' + v;
+  const k = 'updCheck', now = Date.now();
+  let c = (await chrome.storage.local.get(k))[k];
+  if (force || !c || now - c.t > 3600e3) {
+    const r = await send({ type: 'update', apply: false });
+    c = { t: now, r }; await chrome.storage.local.set({ [k]: c });
+  }
+  const r = c.r;
+  if (r && r.ok && r.behind > 0) {
+    box.style.display = 'block';
+    box.textContent = '▲ UPDATE' + (r.remote ? ' v' + r.remote : '');
+    box.onclick = async () => {
+      box.textContent = 'UPDATING…';
+      const u = await send({ type: 'update', apply: true });
+      if (u.ok) { await chrome.storage.local.remove(k); box.textContent = '✓ RELOADING'; setTimeout(() => chrome.runtime.reload(), 400); }
+      else box.textContent = '✗ ' + (u.error || 'failed');
+    };
+  } else box.style.display = 'none';
+}
+async function boot() {
+  if (!HAS_CHROME) return;
+  checkUpdate(false).catch(() => {});
+  $('ver').onclick = () => { $('ver').textContent = 'checking…'; checkUpdate(true).catch(() => {}); };
+  const v = chrome.runtime.getManifest().version;
+  if (!chrome.storage || !chrome.scripting) {
+    return fatal('⟳ RELOAD NEEDED — open chrome://extensions and press the reload button on Ninja YT (running old v' + v + ' permissions)');
+  }
+  chrome.storage.session.get('jobs').then(r => renderLog(r.jobs));
+  chrome.storage.onChanged.addListener((c, area) => { if (area === 'session' && c.jobs) renderLog(c.jobs.newValue); });
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  try {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: scanPage });
+    targets = res.result || [];
+  } catch (e) {
+    targets = [];
+  }
+  if (!targets.length && /^https?:/.test(tab.url)) targets = [{ url: tab.url, title: tab.title, thumb: '', kind: 'page' }];
+  const link = $('link');
+  if (!targets.length) {
+    link.className = 'link bad'; link.querySelector('span').textContent = 'NO PAGE';
+    renderTargets(); return;
+  }
+  link.className = 'link on'; link.querySelector('span').textContent = 'LINKED';
+  // put real video candidates first if the page itself is not a video page
+  renderTargets();
+  select(targets[0]);
+}
+boot().catch(e => fatal('ERROR: ' + (e && e.message || e)));

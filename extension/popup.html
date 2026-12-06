@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ninja YT</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<div class="grid-bg"></div>
+
+<header>
+  <img src="icon48.png" class="logo" alt="">
+  <div class="brand">NINJA<span>//</span>YT</div><a id="ver" class="ver" title="Check for updates">v</a><a id="upd" class="upd"></a>
+  <div class="link" id="link"><i></i><span>LINKING</span></div>
+</header>
+
+<section class="panel" id="targetsPanel">
+  <div class="ph"><span>▸ TARGETS ON PAGE</span><b id="tcount">0</b></div>
+  <div id="targets" class="targets"><div class="empty">SCANNING PAGE…</div></div>
+</section>
+
+<section class="panel">
+  <div class="ph"><span>▸ PREVIEW</span><b id="site">—</b></div>
+  <div class="thumb" id="thumbBox">
+    <img id="thumb" alt="">
+    <div class="noimg" id="noimg">NO SIGNAL</div>
+    <div class="scan"></div>
+    <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
+    <div class="dur" id="dur"></div>
+  </div>
+  <div class="title" id="title" dir="auto">—</div>
+  <div class="meta" id="meta"></div>
+  <div class="loadbar" id="loadbar"></div>
+</section>
+
+<section class="panel ctrls">
+  <div class="row">
+    <label>VIDEO</label>
+    <select id="q"><option value="best">BEST</option></select>
+    <select id="vf"><option>mp4</option><option>mkv</option><option>webm</option><option>mov</option></select>
+    <button id="bVideo" class="btn red">▼ VIDEO</button>
+  </div>
+  <div class="row">
+    <label>AUDIO</label>
+    <select id="af"><option>mp3</option><option>m4a</option><option>wav</option><option>flac</option><option>opus</option></select>
+    <button id="bAudio" class="btn">♪ AUDIO</button>
+  </div>
+  <div class="row">
+    <label>SUBS</label>
+    <select id="sl"><option value="">— none found —</option></select>
+    <button id="bSubs" class="btn">≡ SRT</button>
+  </div>
+  <div class="row">
+    <label>IMAGE</label>
+    <button id="bThumb" class="btn wide">◩ DOWNLOAD THUMBNAIL (JPG)</button>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="ph"><span>▸ LOG</span><a id="clear">CLEAR</a></div>
+  <div id="log" class="log"><div class="empty">IDLE · files go to ~/Downloads</div></div>
+</section>
+
+<script src="popup.js"></script>
+</body>
+</html>
