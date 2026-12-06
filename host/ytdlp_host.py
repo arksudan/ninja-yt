@@ -75,7 +75,13 @@ def info(url):
     d = json.loads(p.stdout)
     if d.get('_type') == 'playlist' and d.get('entries'):
         d = next((e for e in d['entries'] if e), d)
-    heights = sorted({f.get('height') for f in d.get('formats') or [] if f.get('height') and f.get('vcodec') not in (None, 'none')}, reverse=True)
+    vids = [f for f in d.get('formats') or [] if f.get('height') and f.get('vcodec') not in (None, 'none')]
+    heights = sorted({f['height'] for f in vids}, reverse=True)
+    # label by the short side, so a 720x1280 portrait video reads "720p"
+    qlabels = {}
+    for f in vids:
+        short = min(f['height'], f.get('width') or f['height'])
+        qlabels[str(f['height'])] = f'{short}p' + (' 4K' if short >= 2160 else '')
     thumb = d.get('thumbnail')
     if not thumb and d.get('thumbnails'):
         thumb = d['thumbnails'][-1].get('url')
@@ -83,7 +89,7 @@ def info(url):
     auto = sorted(k for k in (d.get('automatic_captions') or {}).keys() if not k.endswith('-orig') or True)
     return {'ok': True, 'title': d.get('title') or d.get('id'), 'thumb': thumb,
             'duration': d.get('duration'), 'site': d.get('extractor_key') or d.get('extractor'),
-            'uploader': d.get('uploader') or d.get('channel'), 'heights': heights,
+            'uploader': d.get('uploader') or d.get('channel'), 'heights': heights, 'qlabels': qlabels,
             'subs': subs, 'auto': auto[:200], 'lang': d.get('language')}
 
 

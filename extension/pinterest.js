@@ -190,7 +190,7 @@
       send({ type: 'info', url: video }).then(r => {
         if (menuCard !== c) return;
         if (r.ok && r.heights?.length) {
-          row.innerHTML = '<div class="o v" data-q="best">BEST</div>' + r.heights.map(h => `<div class="o v" data-q="${h}">${h}p</div>`).join('');
+          row.innerHTML = '<div class="o v" data-q="best">BEST</div>' + r.heights.map(h => `<div class="o v" data-q="${h}">${(r.qlabels && r.qlabels[h]) || h + 'p'}</div>`).join('');
           bind(); say(''); placeMenu();
         } else say(r.ok ? '' : 'qualities unknown — BEST still works');
       });

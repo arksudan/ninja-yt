@@ -94,9 +94,9 @@ function setThumb(src) {
   img.src = src;
 }
 
-function fillQuality(heights) {
+function fillQuality(heights, labels) {
   const q = $('q'), want = store.get('q', 'best');
-  q.innerHTML = '<option value="best">BEST</option>' + (heights || []).map(h => `<option value="${h}">${h}p</option>`).join('');
+  q.innerHTML = '<option value="best">BEST</option>' + (heights || []).map(h => `<option value="${h}">${(labels && labels[h]) || h + 'p'}</option>`).join('');
   q.value = [...q.options].some(o => o.value === want) ? want : 'best';
 }
 
@@ -139,7 +139,7 @@ async function select(t) {
   $('site').textContent = (r.site || host(t.url)).toUpperCase();
   $('meta').textContent = [r.uploader, host(t.url), r.heights?.[0] ? 'MAX ' + r.heights[0] + 'p' : ''].filter(Boolean).join(' · ');
   $('dur').textContent = fmtDur(r.duration);
-  fillQuality(r.heights);
+  fillQuality(r.heights, r.qlabels);
   fillSubs(r);
 }
 
