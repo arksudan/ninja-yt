@@ -1,4 +1,4 @@
-# Ninja YT — Handoff (v3.3)
+# Ninja YT — Handoff (v3.2)
 
 Chrome MV3 extension + Python native-messaging host that runs **yt-dlp** to download
 video / audio / thumbnails / subtitles (YouTube, Instagram, Facebook, Vimeo, any yt-dlp site)
@@ -33,6 +33,47 @@ Suggested fix: add an `install.sh` that does the following:
 - Writes the host manifest JSON with the **absolute path of the host on that machine**.
 
 The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfapfkkdnpndfklpoe`. `allowed_origins` stays the same.
+
+## v3.6 — Windows support (macOS unchanged)
+- `host/ytdlp_host.py` is cross-platform:
+  - On Windows it puts stdin/stdout in binary mode (msvcrt) and adds the WinGet\Links and Python Scripts dirs to PATH.
+  - yt-dlp is the `yt-dlp` exe or `python -m yt_dlp` (pip). ffmpeg comes from PATH, the WinGet package or `imageio_ffmpeg`.
+  - It opens Explorer with `/select`, uses `CREATE_NO_WINDOW`, and reads output as UTF-8 (`--encoding utf-8`).
+  - `diag` reads the HKCU registry.
+- Windows registration: `HKCU\Software\{Google\Chrome | Microsoft\Edge | BraveSoftware\Brave-Browser | Chromium | Vivaldi}\NativeMessagingHosts\com.ytdlp.downloader`. Its default value is the full path of `host\com.ytdlp.downloader.json`, whose `"path"` is `host\ytdlp_host.bat`. The .bat is a launcher that runs `"<python.exe>" -u "%~dp0ytdlp_host.py"`, because Chrome on Windows cannot start a .py file.
+- `install.bat` finds Python (py launcher → python on PATH, skipping the WindowsApps stub → %LOCALAPPDATA%\Programs\Python). If there is none, it runs `winget install Python.Python.3.12 --scope user`. Then it runs `host\win_setup.py`, which:
+  1. Writes the launcher, the manifest and the registry keys first.
+  2. Runs `pip install --user -U yt-dlp`.
+  3. Gets ffmpeg from winget `Gyan.FFmpeg`, falling back to `pip imageio-ffmpeg`.
+  4. Verifies by starting the host through the launcher, exactly like Chrome does.
+- `doctor.bat` runs `win_setup.py --doctor`, which prints a full report and copies it with `clip`. Without Python, the bat prints a basic report itself.
+- The extension's failure report reads the OS from `chrome.runtime.getPlatformInfo()`, and its hints show the registry/bat fixes on Windows and the folder/sh fixes on Mac.
+- Known Windows limit: Chrome 127+ app-bound cookie encryption means `--cookies-from-browser chrome` usually fails. Login-only videos may not download on Windows.
+
+## v3.5 — Pinterest video source (tested logged-in, Dec 2026)
+- When logged in, a grid card only has a `<video>` while it plays. Its cover image id ≠ its video id, and `performance` lists every pin's streams. So DOM and resource-timing guesses pick the wrong video.
+- `pinterest.js` `pinId()` takes the id from the card's `/pin/<id>/` link. On an opened pin, the closeup media block has no link, so it uses `location`.
+- `pinData()` fetches `/resource/PinResource/get/?data={"options":{"id":…,"field_set_key":"detailed"}}` (same origin, with the user's cookies) and reads:
+  - `data.videos.video_list` for normal video pins
+  - `data.story_pin_data.pages[].blocks[].video.video_list` for Idea Pins
+  It returns the HLS master `.m3u8` (all qualities + audio), else the largest mp4, plus the real pin title.
+- `domVideo()` (http src, or poster `/videos/thumbnails/` hash → `/videos/iht/hls/` master) is only the fallback for logged-out cards with no pin link.
+
+## v3.3 / v3.4 changes
+- Pinterest video: the stream is picked from the card's poster hash (`/videos/thumbnails/originals/aa/bb/cc/<hash>…jpg` → `https://v1.pinimg.com/videos/iht/hls/aa/bb/cc/<hash>.m3u8`), not from "the last video the page loaded". The pin menu waits for the job to finish and shows ✓ or ✗.
+- Failure reports: every failure (popup open ping, info, video/audio/thumb/subs jobs, image downloads, pin menu) gets a full text report that you can copy with a **COPY REPORT** button. It includes:
+  - the error and a likely cause / fix hint
+  - the request that was sent
+  - the host's `cmd`, `exit_code`, `stderr_tail` and `traceback`
+  - the extension version and ID, the browser and the platform
+  - host `diag` output: python, yt-dlp and ffmpeg versions and paths, and which browser host manifests point where
+  It is built in `background.js` `buildReport()`.
+- Host actions: added `ping` and `diag`.
+- `install.sh`:
+  - Links the host first. It no longer needs Homebrew for that, and it always writes the Google/Chrome manifest.
+  - Warns if the folder looks temporary (Downloads, Trash, App Translocation).
+  - Verifies every manifest at the end.
+- `doctor.sh`: a terminal diagnostic. It prints a full report and runs `pbcopy`.
 
 ## Architecture
 - `extension/manifest.json`: MV3. Permissions: nativeMessaging, activeTab, scripting, storage, notifications, downloads. It has a `key` that gives the stable ID. The content script `pinterest.js` runs on Pinterest domains.

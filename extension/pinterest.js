@@ -55,7 +55,10 @@
     .o.v{background:#5a0c06;border-color:#ff2b1c;color:#fff}
     .o.v:hover{background:#8a140a}
     .s{font-size:9.5px;color:#5d7f8e;letter-spacing:.06em;min-height:12px;word-break:break-word}
-    .s.ok{color:#3dffa8}.s.err{color:#ff2b1c}`;
+    .s.ok{color:#3dffa8}.s.err{color:#ff2b1c}
+    .cp{padding:6px 7px;text-align:center;cursor:pointer;background:#ff2b1c;color:#000;font-weight:700;letter-spacing:.1em}
+    .cp:hover{background:#fff}
+    .cpt{font-size:9px;color:#5d7f8e}`;
 
   const send = m => new Promise(res => {
     try { chrome.runtime.sendMessage(m, r => res(r || { ok: false, error: chrome.runtime.lastError?.message })); }
@@ -93,7 +96,27 @@
   mount();
 
   let card = null, menuCard = null, hideT = 0, status = null;
-  const say = (t, cls = '') => { if (status) { status.textContent = t; status.className = 's ' + cls; } };
+  const say = (t, cls = '') => {
+    if (!status) return;
+    status.textContent = t; status.className = 's ' + cls;
+    menu.querySelectorAll('.cp, .cpt').forEach(n => n.remove());
+  };
+  // copy-to-clipboard inside the closed shadow root (works on a click = user gesture)
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+    const ta = document.createElement('textarea'); ta.value = t; root.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    ta.remove(); return ok;
+  }
+  // error + "COPY REPORT" button with the full report built by the background
+  const sayErr = (r, fallback) => {
+    say('✗ ' + ((r && r.error) || fallback), 'err');
+    const report = (r && r.report) || `===== NINJA YT FAILURE REPORT =====\nwhere: ${location.href}\nERROR: ${(r && r.error) || fallback}\n(the extension did not answer — it may have been reloaded; refresh the page)\nuser agent: ${navigator.userAgent}`;
+    const b = document.createElement('div'); b.className = 'cp'; b.textContent = '⧉ COPY REPORT';
+    const t = document.createElement('div'); t.className = 'cpt'; t.textContent = 'paste it to the AI with HANDOFF.md';
+    b.onclick = async e => { stop(e); const ok = await copyText(report); b.textContent = ok ? '✓ COPIED' : '✗ COPY FAILED'; setTimeout(() => b.textContent = '⧉ COPY REPORT', 1500); };
+    status.after(b, t); placeMenu();
+  };
 
   // A pin = a grid card, or the big media on an opened pin page.
   function pinFrom(el) {
@@ -184,25 +207,69 @@
   btn.addEventListener('click', e => {
     stop(e);
     if (menu.classList.contains('on') && menuCard === card) { menu.classList.remove('on'); return; }
-    menuCard = card; build(card); menu.classList.add('on'); placeMenu();
+    if (!card) return;
+    menuCard = card;
+    try { build(card); } catch (err) {
+      console.warn('[Ninja YT]', err);
+      menu.innerHTML = '<div class="s err">✗ ' + String(err && err.message || err).replace(/[<>&]/g, '') + '</div>';
+    }
+    menu.classList.add('on'); placeMenu();
   });
   document.addEventListener('click', e => {
     if (!e.composedPath().includes(host)) menu.classList.remove('on');
   });
 
-  function findVideo(c) {
+  // ..._360w.m3u8 / ..._audio.m3u8 are single tracks; the master playlist (all video
+  // qualities + the audio) is the same name without the suffix
+  const master = u => u.replace(/\/([0-9a-f]{16,})_[^/]*\.m3u8(\?.*)?$/, '/$1.m3u8');
+  // The pin's id: from the card's own /pin/<id>/ link; a block without one on an opened pin page
+  // is that page's big pin (related pins below it always carry their own link).
+  function pinId(c) {
+    const a = c.querySelector('a[href*="/pin/"]') || c.closest('a[href*="/pin/"]');
+    const CM = '[data-test-id="closeup-media-container"], [data-test-id="closeup-visual-container"], [data-test-id*="closeup-video"], [data-test-id="pin-closeup-image"]';
+    const closeup = c.closest(CM) || c.querySelector(CM);
+    const m = (a && a.getAttribute('href') || '').match(/\/pin\/(\d+)/) || (!a && closeup && location.pathname.match(/\/pin\/(\d+)/));
+    return m ? m[1] : null;
+  }
+
+  // Ask Pinterest itself (same site, user's own session) which video belongs to this pin.
+  // The card's cover image has a different id than the video, and the page plays many videos,
+  // so this is the only exact source. Prefer the HLS master (all qualities); else the mp4.
+  const apiCache = new Map();
+  async function pinData(id) {
+    if (apiCache.has(id)) return apiCache.get(id);
+    const p = (async () => {
+      const data = JSON.stringify({ options: { id, field_set_key: 'detailed' }, context: {} });
+      const r = await fetch('/resource/PinResource/get/?data=' + encodeURIComponent(data),
+        { credentials: 'include', headers: { Accept: 'application/json', 'X-Pinterest-PWS-Handler': 'www/pin/[id].js' } });
+      if (!r.ok) throw new Error('Pinterest API HTTP ' + r.status);
+      const d = (await r.json()).resource_response?.data || {};
+      const urls = [];
+      const walk = o => { if (!o || typeof o !== 'object') return;
+        for (const v of Object.values(o)) {
+          if (typeof v === 'string') { if (/pinimg\.com\/videos\/.+\.(m3u8|mp4)(\?|$)/.test(v)) urls.push(v); }
+          else walk(v);
+        } };
+      walk(d.videos); walk(d.story_pin_data);   // normal video pin / Idea Pin — nothing else (no related content)
+      const hls = urls.find(u => /\.m3u8/.test(u)), mp4 = urls.filter(u => /\.mp4/.test(u))
+        .sort((a, b) => (+(b.match(/(\d+)[pw]/) || [, 0])[1]) - (+(a.match(/(\d+)[pw]/) || [, 0])[1]))[0];
+      return { video: hls ? master(hls) : mp4 || null, title: (d.title || d.grid_title || d.seo_title || '').trim() };
+    })();
+    apiCache.set(id, p);
+    p.catch(() => apiCache.delete(id));
+    return p;
+  }
+
+  // Fallback without a pin link (logged-out "gated" cards): playing video src, or its poster
+  // .../videos/thumbnails/originals/aa/bb/cc/<hash>.0000000.jpg -> .../videos/iht/hls/aa/bb/cc/<hash>.m3u8
+  // Never "the last video the page loaded" — that is usually another pin.
+  function domVideo(c) {
     const v = c.querySelector('video');
-    const cands = v ? [v.currentSrc, v.src, ...[...v.querySelectorAll('source')].map(x => x.src)].filter(Boolean) : [];
-    const http = cands.find(s => /^https?:/.test(s));
+    if (!v) return null;
+    const http = [v.currentSrc, v.src, ...[...v.querySelectorAll('source')].map(x => x.src)].find(s => /^https?:/.test(s || ''));
     if (http) return http;
-    // hls.js plays from a blob: — use the stream the page just loaded for it
-    if (!v && !c.querySelector('[data-test-id*="video"]')) return null;
-    const res = performance.getEntriesByType('resource').map(e => e.name)
-      .filter(n => /v\d*\.pinimg\.com\/videos\/.+\.(m3u8|mp4)/.test(n));
-    const last = res.pop();
-    // ..._360w.m3u8 / ..._audio.m3u8 are single tracks; the master playlist (all video
-    // qualities + the audio) is the same name without the suffix
-    return last ? last.replace(/\/([0-9a-f]{16,})_[^/]*\.m3u8(\?.*)?$/, '/$1.m3u8') : null;
+    const pm = (v.poster || '').match(/\/videos\/thumbnails\/[^/]+\/((?:[0-9a-f]{2}\/){3})([0-9a-f]{16,})/);
+    return pm ? `https://v1.pinimg.com/videos/iht/hls/${pm[1]}${pm[2]}.m3u8` : null;
   }
 
   function build(c) {
@@ -210,39 +277,60 @@
     const poster = c.querySelector('video[poster*="i.pinimg.com"]')?.poster;
     const src = img ? bestSrc(img) : poster;
     const heading = c.querySelector('h2, h3')?.textContent || '';
-    const title = (heading || img?.alt || document.title || 'pinterest').replace(/\s+/g, ' ').trim().slice(0, 80) || 'pinterest';
-    const video = findVideo(c);
+    let title = (heading || img?.alt || document.title || 'pinterest').replace(/\s+/g, ' ').trim().slice(0, 80) || 'pinterest';
+    const id = pinId(c);
+    // a video's cover (i.pinimg.com/videos/thumbnails/...) has no 736x/474x/... copies
+    const isThumb = /i\.pinimg\.com\/videos\//.test(src || '');
     menu.innerHTML = `
-      ${video ? `<div class="h">▸ VIDEO</div><div class="r" id="vq"><div class="o v" data-q="best">BEST</div></div>` : ''}
+      <div id="vbox"></div>
       ${src ? `<div class="h">▸ IMAGE</div>
-      <div class="r">${SIZES.map(([s, l]) => `<div class="o" data-s="${s}">${l}</div>`).join('')}</div>` : ''}
-      <div class="s">${!video && !src ? 'hover the pin until it plays, then try again' : ''}</div>`;
+      <div class="r">${(isThumb ? [['', 'COVER']] : SIZES).map(([s, l]) => `<div class="o" data-s="${s}">${l}</div>`).join('')}</div>` : ''}
+      <div class="s"></div>`;
     status = menu.querySelector('.s');
+    const vbox = menu.querySelector('#vbox');
+    const showVideo = video => {
+      if (menuCard !== c) return;
+      if (!video) { if (!src) say('nothing to download on this pin'); else say(''); return; }
+      vbox.innerHTML = `<div class="h">▸ VIDEO</div><div class="r" id="vq"><div class="o v" data-q="best">BEST</div></div>`;
+      placeMenu();
+      videoRow(c, video, () => title);
+    };
+    if (id) {
+      say('looking for video…');
+      pinData(id).then(d => { if (d.title) title = d.title.replace(/\s+/g, ' ').slice(0, 80); showVideo(d.video || domVideo(c)); })
+        .catch(e => { console.warn('[Ninja YT]', e); showVideo(domVideo(c)); });
+    } else showVideo(domVideo(c));
     menu.querySelectorAll('[data-s]').forEach(o => o.onclick = async e => {
       stop(e);
       say('saving ' + o.textContent + '…');
-      let r = await send({ type: 'dl', url: sized(src, o.dataset.s), name: title });
-      if (!r.ok && o.dataset.s === 'originals') r = await send({ type: 'dl', url: sized(src, '736x'), name: title });
-      r.ok ? say('✓ saved to Downloads/Ninja YT', 'ok') : say('✗ ' + r.error, 'err');
+      let r = await send({ type: 'dl', url: isThumb ? src : sized(src, o.dataset.s), name: title });
+      if (!r.ok && !isThumb && o.dataset.s === 'originals') r = await send({ type: 'dl', url: sized(src, '736x'), name: title });
+      r.ok ? say('✓ saved to Downloads/Ninja YT', 'ok') : sayErr(r, 'download failed');
     });
-    if (video) {
-      const row = menu.querySelector('#vq');
-      const bind = () => row.querySelectorAll('[data-q]').forEach(o => o.onclick = async e => {
-        stop(e);
-        say('video ' + o.textContent + ' started — see Ninja YT log');
-        const r = await send({ type: 'job', label: 'PIN VIDEO ' + o.textContent, title,
-          msg: { action: 'video', url: video, q: o.dataset.q, vf: 'mp4', name: title } });
-        if (r && r.error) say('✗ ' + r.error, 'err');
-      });
-      bind();
-      say('reading video qualities…');
-      send({ type: 'info', url: video }).then(r => {
-        if (menuCard !== c) return;
-        if (r.ok && r.heights?.length) {
-          row.innerHTML = '<div class="o v" data-q="best">BEST</div>' + r.heights.map(h => `<div class="o v" data-q="${h}">${(r.qlabels && r.qlabels[h]) || h + 'p'}</div>`).join('');
-          bind(); say(''); placeMenu();
-        } else say(r.ok ? '' : 'qualities unknown — BEST still works');
-      });
-    }
+  }
+
+  function videoRow(c, video, getTitle) {
+    const row = menu.querySelector('#vq');
+    const bind = () => row.querySelectorAll('[data-q]').forEach(o => o.onclick = async e => {
+      stop(e);
+      const title = getTitle();
+      say('downloading video ' + o.textContent + '…');
+      const r = await send({ type: 'job', wait: true, label: 'PIN VIDEO ' + o.textContent, title,
+        msg: { action: 'video', url: video, q: o.dataset.q, vf: 'mp4', name: title } });
+      if (menuCard !== c) return;
+      if (r && r.ok) say('✓ saved to Downloads: ' + (r.files || []).join(', '), 'ok');
+      else sayErr(r, 'no reply from extension — reload the page');
+    });
+    bind();
+    say('reading video qualities…');
+    send({ type: 'info', url: video }).then(r => {
+      if (menuCard !== c) return;
+      if (r.ok && r.heights?.length) {
+        row.innerHTML = '<div class="o v" data-q="best">BEST</div>' + r.heights.map(h => `<div class="o v" data-q="${h}">${(r.qlabels && r.qlabels[h]) || h + 'p'}</div>`).join('');
+        bind(); say(''); placeMenu();
+      } else if (r.ok) say('');
+      else if (/native messaging|host/i.test(r.error || '')) sayErr(r, 'native host problem');   // BEST would fail too
+      else say('qualities unknown — BEST still works');
+    });
   }
 })();

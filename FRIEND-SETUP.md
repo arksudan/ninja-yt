@@ -1,6 +1,21 @@
-# Ninja YT — تثبيت على جهاز صاحبك (macOS)
+# Ninja YT — طريقة التثبيت (macOS و Windows)
 
-## الخطوات
+نفس الفولدر بشتغل على الاتنين. اتبع القسم الخاص بجهازك.
+
+## Windows
+1. فك ضغط الـ zip في مكان ثابت، مثلاً `C:\Users\<اسمك>\NinjaYT`. ما تشغلها من Downloads لو ح تمسحها.
+2. اضغط دبل كليك على `install.bat`. الملف ده بعمل الآتي:
+   - بلقى Python، ولو ما لقاه بثبته عن طريق winget.
+   - بثبت `yt-dlp` عن طريق pip.
+   - بثبت `ffmpeg` عن طريق winget، ولو ما نفع بنزل نسخة pip بدلها.
+   - بسجل الـ host في الـ registry لـ Chrome وEdge وBrave.
+   - بعمل اختبار، ولازم في الآخر يطلع `All good.`
+3. في `chrome://extensions` شغل Developer mode، وبعدين اضغط **Load unpacked** واختار فولدر `extension`.
+   لو الإضافة كانت متحملة من فولدر تاني، امسحها الأول.
+4. اقفل كل نوافذ Chrome وافتحه تاني.
+5. لو حصل ايرور: اضغط دبل كليك على `doctor.bat`. التقرير بيتنسخ في الـ clipboard براهو.
+
+## macOS — الخطوات
 1. فك ضغط `NinjaYT-friend.zip` في مكان ثابت، مثلاً `~/Applications/NinjaYT`. ما تشغلها من Downloads لو ح تمسحها.
 2. افتح Terminal وشغل:
    ```bash
@@ -16,7 +31,15 @@
 
 لو Homebrew ما مثبت، ثبته من https://brew.sh أول حاجة.
 
-## لو لسه في ايرور في تنزيل الفيديو
+## لو حصل أي ايرور
+- في الـ popup بيطلع مربع أحمر **PROBLEM**، أو زر **⧉ COPY REPORT** جنب الايرور في LOG أو في قائمة Pinterest.
+  اضغط **COPY REPORT** والصق التقرير للـ AI مع ملف `HANDOFF.md`. التقرير فيهو كل التفاصيل المطلوبة.
+- تقرير أكمل من الـ Terminal (بينسخ نفسو في الـ clipboard براهو):
+  ```bash
+  cd ~/Applications/NinjaYT && bash doctor.sh
+  ```
+
+## طريقة قديمة لو التقرير ما اشتغل
 خد الآتي وأديهو للـ AI (ChatGPT) مع ملف `HANDOFF.md`:
 - نص الايرور من LOG في الـ popup.
 - ناتج الأمرين ديل:

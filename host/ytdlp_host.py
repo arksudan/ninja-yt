@@ -1,23 +1,75 @@
-#!/opt/homebrew/bin/python3
-"""Ninja YT native host: talks to the Chrome extension and runs yt-dlp."""
-import sys, json, struct, subprocess, os, re
+#!/usr/bin/env python3
+"""Ninja YT native host: talks to the Chrome extension and runs yt-dlp. Works on macOS and Windows."""
+import sys, json, struct, subprocess, os, re, shutil, glob
 
-import shutil
-BINS = ['/opt/homebrew/bin', '/usr/local/bin', os.path.expanduser('~/.local/bin'), '/usr/bin']
+WIN = os.name == 'nt'
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+
+if WIN:
+    import msvcrt   # native messaging is binary: no \r\n translation on stdin/stdout
+    msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
+    msvcrt.setmode(sys.stdout.fileno(), os.O_BINARY)
+    LAD = os.environ.get('LOCALAPPDATA', os.path.expanduser('~\\AppData\\Local'))
+    BINS = [os.path.join(LAD, 'Microsoft', 'WinGet', 'Links'),
+            os.path.join(os.path.dirname(sys.executable), 'Scripts')]
+    try:
+        import site
+        BINS.append(os.path.join(os.path.dirname(site.getusersitepackages()), 'Scripts'))
+    except Exception:
+        pass
+    NOWIN = 0x08000000  # CREATE_NO_WINDOW: no console flashing for yt-dlp / ffmpeg
+else:
+    LAD = ''
+    BINS = ['/opt/homebrew/bin', '/usr/local/bin', os.path.expanduser('~/.local/bin'), '/usr/bin']
+    NOWIN = 0
 # Chrome starts the host with a bare PATH: add the usual install dirs so yt-dlp/ffmpeg are found.
 os.environ['PATH'] = os.pathsep.join(BINS + [os.environ.get('PATH', '')])
+os.environ['PYTHONIOENCODING'] = 'utf-8'
+os.environ['PYTHONUTF8'] = '1'
 
 
-def find(name):
-    return shutil.which(name) or name
+def _can_import(mod):
+    try:
+        __import__(mod)
+        return True
+    except Exception:
+        return False
 
 
-YTDLP = find('yt-dlp')
-FFMPEG = find('ffmpeg')
-OUT = os.path.expanduser('~/Downloads')
+def find_ytdlp():
+    """yt-dlp as a command list: the yt-dlp program, or `python -m yt_dlp` (pip install)."""
+    p = shutil.which('yt-dlp')
+    if p:
+        return [p]
+    if _can_import('yt_dlp'):
+        return [sys.executable, '-m', 'yt_dlp']
+    return None
+
+
+def find_ffmpeg():
+    p = shutil.which('ffmpeg')
+    if p:
+        return p
+    if WIN:   # winget package folder (when the Links shim is missing), then the pip wheel
+        hits = glob.glob(os.path.join(LAD, 'Microsoft', 'WinGet', 'Packages', '*FFmpeg*', '**', 'ffmpeg.exe'), recursive=True)
+        if hits:
+            return hits[0]
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
+YTDLP = find_ytdlp()
+FFMPEG = find_ffmpeg()
+OUT = os.path.join(os.path.expanduser('~'), 'Downloads')
 VF = {'mp4', 'mkv', 'webm', 'mov'}
 AF = {'mp3', 'm4a', 'wav', 'flac', 'opus'}
 NEEDS_LOGIN = re.compile(r'login|log in|logged|sign in|cookies|private|rate.?limit|not available|empty media|unable to extract', re.I)
+YTDLP_MISSING = 'yt-dlp not found: run ' + ('install.bat again (it pip-installs yt-dlp)' if WIN else 'brew install yt-dlp')
+FFMPEG_MISSING = 'ffmpeg not found: run ' + ('install.bat again (it installs ffmpeg)' if WIN else 'brew install ffmpeg')
 
 
 def read():
@@ -25,17 +77,29 @@ def read():
     if len(raw) < 4:
         sys.exit(0)
     n = struct.unpack('I', raw)[0]
-    return json.loads(sys.stdin.buffer.read(n))
+    return json.loads(sys.stdin.buffer.read(n).decode('utf-8'))
 
 
 def send(o):
-    b = json.dumps(o).encode()
+    b = json.dumps(o).encode('utf-8')
     sys.stdout.buffer.write(struct.pack('I', len(b)) + b)
     sys.stdout.buffer.flush()
 
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GIT = '/usr/bin/git'
+def run(cmd, **kw):
+    return subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                          creationflags=NOWIN, **kw)
+
+
+def reveal(path):
+    """Show the finished file in Finder / Explorer."""
+    try:
+        if WIN:
+            subprocess.Popen(['explorer', '/select,', os.path.normpath(path)])
+        else:
+            subprocess.run(['open', '-R', path])
+    except Exception:
+        pass
 
 
 def fix_url(url):
@@ -49,41 +113,10 @@ def fix_url(url):
     return url, []
 
 
-class Run:
-    def __init__(self, code, out, err):
-        self.returncode, self.stdout, self.stderr = code, out, err
-
-
-def stream(cmd):
-    """Run yt-dlp and send {'progress': pct, 'part': n} lines to Chrome while it downloads."""
-    import tempfile
-    with tempfile.TemporaryFile('w+') as ef:
-        pr = subprocess.Popen(cmd + ['--progress', '--newline', '--progress-template', 'download:NJP %(progress._percent_str)s'],
-                              stdout=subprocess.PIPE, stderr=ef, text=True, bufsize=1)
-        out, part, last = [], 1, -1.0
-        for line in pr.stdout:
-            if line.startswith('NJP'):
-                try:
-                    pct = float(line[3:].strip().rstrip('%'))
-                except ValueError:
-                    continue
-                if pct + 30 < last:
-                    part += 1
-                if int(pct) != int(last) or pct >= 100:
-                    send({'progress': round(pct, 1), 'part': part})
-                last = pct
-            else:
-                out.append(line)
-        pr.wait()
-        ef.seek(0)
-        return Run(pr.returncode, ''.join(out), ef.read())
-
-
-def ytdlp(args, url, progress=False):
+def ytdlp(args, url):
     """Run yt-dlp; if the site wants a login, retry with Chrome's cookies."""
     url, extra_args = fix_url(url)
-    base = [YTDLP, '--ffmpeg-location', FFMPEG, '--no-playlist', '--no-warnings'] + extra_args
-    run = stream if progress else (lambda c: subprocess.run(c, capture_output=True, text=True))
+    base = YTDLP + ['--ffmpeg-location', FFMPEG or 'ffmpeg', '--no-playlist', '--no-warnings', '--encoding', 'utf-8'] + extra_args
     p = run(base + args + [url])
     if p.returncode != 0 and NEEDS_LOGIN.search(p.stderr or ''):
         p = run(base + ['--cookies-from-browser', 'chrome'] + args + [url])
@@ -96,6 +129,69 @@ def err(p):
     if 'DRM' in msg:
         return 'DRM-protected video — the site encrypts it, so it cannot be downloaded'
     return msg[:300]
+
+
+def fail(p):
+    """Error reply with everything needed to debug it (shown in the extension's report)."""
+    return {'ok': False, 'error': err(p), 'exit_code': p.returncode,
+            'cmd': ' '.join(str(a) for a in (p.args or [])),
+            'stderr_tail': '\n'.join((p.stderr or '').splitlines()[-60:]),
+            'stdout_tail': '\n'.join((p.stdout or '').splitlines()[-15:])}
+
+
+def run_out(cmd):
+    try:
+        p = run(cmd, timeout=30)
+        out = ((p.stdout or '') + (p.stderr or '')).strip().splitlines()
+        return out[0][:200] if out else f'(exit {p.returncode}, no output)'
+    except Exception as e:
+        return f'ERROR: {e}'
+
+
+WIN_KEYS = {'Google Chrome': r'Software\Google\Chrome', 'Microsoft Edge': r'Software\Microsoft\Edge',
+            'Brave': r'Software\BraveSoftware\Brave-Browser', 'Chromium': r'Software\Chromium', 'Vivaldi': r'Software\Vivaldi'}
+MAC_DIRS = ['Google/Chrome', 'Google/Chrome Beta', 'Google/Chrome Canary', 'Chromium', 'BraveSoftware/Brave-Browser',
+            'Microsoft Edge', 'Arc/User Data', 'Vivaldi']
+
+
+def manifests():
+    """Where each browser's host manifest is registered and what it points to."""
+    found = {}
+
+    def check(where, f):
+        try:
+            j = json.load(open(f, encoding='utf-8-sig'))
+            p = j.get('path') or ''
+            found[where] = {'manifest': f, 'path': p, 'path_exists': os.path.exists(p),
+                            'allowed_origins': j.get('allowed_origins')}
+        except Exception as e:
+            found[where] = {'manifest': f, 'error': str(e)}
+    if WIN:
+        import winreg
+        for b, k in WIN_KEYS.items():
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, k + r'\NativeMessagingHosts\com.ytdlp.downloader') as h:
+                    check(b, winreg.QueryValueEx(h, '')[0])
+            except OSError:
+                pass
+    else:
+        base = os.path.expanduser('~/Library/Application Support')
+        for b in MAC_DIRS:
+            f = os.path.join(base, b, 'NativeMessagingHosts', 'com.ytdlp.downloader.json')
+            if os.path.exists(f):
+                check(b, f)
+    return found
+
+
+def diag():
+    import platform
+    return {'ok': True, 'host_path': os.path.abspath(__file__), 'python': sys.executable,
+            'python_version': sys.version.split()[0], 'os': platform.platform(), 'machine': platform.machine(),
+            'PATH': os.environ.get('PATH', ''),
+            'yt_dlp_cmd': YTDLP, 'yt_dlp_version': run_out(YTDLP + ['--version']) if YTDLP else 'NOT FOUND',
+            'ffmpeg_path': FFMPEG, 'ffmpeg_version': run_out([FFMPEG, '-version']) if FFMPEG else 'NOT FOUND',
+            'downloads_dir': OUT, 'downloads_writable': os.access(OUT, os.W_OK),
+            'is_git_checkout': os.path.isdir(os.path.join(REPO, '.git')), 'host_manifests': manifests()}
 
 
 def snapshot():
@@ -111,11 +207,11 @@ def new_files(before):
 
 
 def info(url):
-    if not shutil.which(YTDLP):
-        return {'ok': False, 'error': 'yt-dlp not found: run  brew install yt-dlp'}
+    if not YTDLP:
+        return {'ok': False, 'error': YTDLP_MISSING}
     p = ytdlp(['-J'], url)
     if p.returncode != 0:
-        return {'ok': False, 'error': err(p)}
+        return fail(p)
     d = json.loads(p.stdout)
     if d.get('_type') == 'playlist' and d.get('entries'):
         d = next((e for e in d['entries'] if e), d)
@@ -130,7 +226,7 @@ def info(url):
     if not thumb and d.get('thumbnails'):
         thumb = d['thumbnails'][-1].get('url')
     subs = sorted((d.get('subtitles') or {}).keys())
-    auto = sorted(k for k in (d.get('automatic_captions') or {}).keys() if not k.endswith('-orig') or True)
+    auto = sorted((d.get('automatic_captions') or {}).keys())
     return {'ok': True, 'title': d.get('title') or d.get('id'), 'thumb': thumb,
             'duration': d.get('duration'), 'site': d.get('extractor_key') or d.get('extractor'),
             'uploader': d.get('uploader') or d.get('channel'), 'heights': heights, 'qlabels': qlabels,
@@ -143,7 +239,7 @@ def outname(msg):
 
 
 def git(*a):
-    return subprocess.run([GIT, '-C', REPO] + list(a), capture_output=True, text=True, timeout=60)
+    return run([shutil.which('git') or '/usr/bin/git', '-C', REPO] + list(a), timeout=60)
 
 
 def update(apply):
@@ -169,8 +265,10 @@ def update(apply):
 
 
 def media(msg):
-    if not shutil.which(FFMPEG):
-        return {'ok': False, 'error': 'ffmpeg not found: run  brew install ffmpeg'}
+    if not YTDLP:
+        return {'ok': False, 'error': YTDLP_MISSING}
+    if not FFMPEG:
+        return {'ok': False, 'error': FFMPEG_MISSING}
     url = msg['url']
     args = ['-P', OUT, '-o', outname(msg), '--print', 'after_move:filepath']
     if msg['action'] == 'audio':
@@ -189,17 +287,19 @@ def media(msg):
         args += ['-f', sel, '--merge-output-format', vf]
         if vf in ('mp4', 'mov'):
             args += ['--remux-video', vf]
-    p = ytdlp(args, url, progress=True)
+    p = ytdlp(args, url)
     if p.returncode != 0:
-        return {'ok': False, 'error': err(p)}
+        return fail(p)
     path = (p.stdout.strip().splitlines() or [''])[-1]
     if path:
-        subprocess.run(['open', '-R', path])
+        reveal(path)
     return {'ok': True, 'files': [os.path.basename(path)]}
 
 
 def extra(msg):
     """Thumbnail or subtitles only (no video download)."""
+    if not YTDLP:
+        return {'ok': False, 'error': YTDLP_MISSING}
     before = snapshot()
     args = ['-P', OUT, '-o', '%(title).150B [%(id)s].%(ext)s', '--skip-download']
     if msg['action'] == 'thumb':
@@ -210,10 +310,10 @@ def extra(msg):
     p = ytdlp(args, msg['url'])
     files = new_files(before)
     if p.returncode != 0 and not files:
-        return {'ok': False, 'error': err(p)}
+        return fail(p)
     if not files:
         return {'ok': False, 'error': 'nothing found for this video'}
-    subprocess.run(['open', '-R', os.path.join(OUT, files[0])])
+    reveal(os.path.join(OUT, files[0]))
     return {'ok': True, 'files': files}
 
 
@@ -221,7 +321,11 @@ def main():
     msg = read()
     try:
         a = msg.get('action')
-        if a == 'info':
+        if a == 'ping':
+            send({'ok': True})
+        elif a == 'diag':
+            send(diag())
+        elif a == 'info':
             send(info(msg['url']))
         elif a in ('video', 'audio'):
             send(media(msg))
@@ -232,7 +336,9 @@ def main():
         else:
             send({'ok': False, 'error': f'unknown action {a}'})
     except Exception as e:
-        send({'ok': False, 'error': str(e)[:300]})
+        import traceback
+        send({'ok': False, 'error': str(e)[:300], 'traceback': traceback.format_exc()[-3000:]})
 
 
-main()
+if __name__ == '__main__':
+    main()

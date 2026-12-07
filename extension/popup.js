@@ -70,6 +70,28 @@ function send(msg) {
   });
 }
 
+// ---------- failure report ----------
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+  const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
+  const ok = document.execCommand('copy'); ta.remove(); return ok;
+}
+function copyBtn(el, getText) {
+  el.onclick = async e => {
+    e.stopPropagation();
+    const t = typeof getText === 'function' ? await getText() : getText;
+    const ok = await copyText(t || 'no report');
+    const old = el.textContent; el.textContent = ok ? '✓ COPIED' : '✗ COPY FAILED';
+    setTimeout(() => el.textContent = old, 1500);
+  };
+}
+// show the red PROBLEM panel; report comes from the background (or is built on demand)
+function showFail(msg, report, ctx) {
+  $('fail').hidden = false;
+  $('failMsg').textContent = msg;
+  copyBtn($('failCopy'), async () => report || (await send({ type: 'report', ctx: { where: 'popup', ...ctx, result: { ok: false, error: msg } } })).report);
+}
+
 // ---------- targets list ----------
 let targets = [];
 function renderTargets() {
@@ -130,6 +152,7 @@ async function select(t) {
   if (!r.ok) {
     $('site').textContent = 'NO MEDIA';
     $('meta').textContent = 'yt-dlp: ' + (r.error || 'unsupported');
+    if (r.report) showFail('Could not read this page: ' + (r.error || 'unsupported'), r.report);
     return;
   }
   cur.info = r;
@@ -174,7 +197,8 @@ function renderLog(jobs) {
   const tag = { run: 'RUN', done: 'OK', err: 'ERR' };
   log.innerHTML = jobs.slice().reverse().map(j => `
     <div class="j ${j.state}"><span class="s">${tag[j.state]}</span>
-    <div class="b">${esc(j.label)} · ${esc(j.title)}<small>${esc(j.state === 'run' ? (j.pct == null ? 'starting…' : (j.part > 1 ? 'part ' + j.part + ' · ' : '') + (j.pct >= 100 ? 'merging…' : 'downloading…')) : j.text || '')}</small>${j.state === 'run' ? `<div class="pg"><div class="pb"><i style="width:${Math.min(100, j.pct || 0)}%"></i></div><span>${(j.pct || 0).toFixed(0)}%</span></div>` : ''}</div></div>`).join('');
+    <div class="b">${esc(j.label)} · ${esc(j.title)}<small>${esc(j.state === 'run' ? 'downloading…' : j.text || '')}</small>${j.report ? `<a class="cp" data-id="${esc(j.id)}">⧉ COPY REPORT</a>` : ''}</div></div>`).join('');
+  log.querySelectorAll('.cp').forEach(a => copyBtn(a, jobs.find(j => j.id === a.dataset.id)?.report));
 }
 $('clear').onclick = () => send({ type: 'clear' });
 
@@ -188,6 +212,7 @@ for (const id of ['q', 'vf', 'af', 'sl']) {
 // ---------- boot ----------
 function fatal(msg) {
   const link = $('link'); link.className = 'link bad'; link.querySelector('span').textContent = 'ERROR';
+  try { showFail(msg, null, { label: 'popup start' }); } catch (e) {}
   $('targets').innerHTML = `<div class="empty" style="color:#ff2b1c">${esc(msg)}</div>`;
   $('title').textContent = msg;
 }
@@ -215,6 +240,13 @@ async function checkUpdate(force) {
 async function boot() {
   if (!HAS_CHROME) return;
   checkUpdate(false).catch(() => {});
+  // is the native host reachable at all? (the #1 install problem) — say so up front, with a report
+  send({ type: 'ping' }).then(r => {
+    if (r && r.ok) return;
+    $('link').className = 'link bad'; $('link').querySelector('span').textContent = 'HOST ✗';
+    showFail('Native host problem: ' + ((r && r.error) || 'no reply') + ' — downloads cannot work until this is fixed.', r && r.report,
+      { label: 'connect to native host (popup open)', request: { action: 'ping' } });
+  });
   $('updBtn').onclick = async () => {
     const b = $('updBtn'); if (b.dataset.busy) return; b.dataset.busy = 1;
     const done = t => { b.textContent = t; setTimeout(() => { b.textContent = '⟳ UPDATE'; delete b.dataset.busy; }, 2500); };
@@ -245,7 +277,7 @@ async function boot() {
     link.className = 'link bad'; link.querySelector('span').textContent = 'NO PAGE';
     renderTargets(); return;
   }
-  link.className = 'link on'; link.querySelector('span').textContent = 'LINKED';
+  if (!link.classList.contains('bad')) { link.className = 'link on'; link.querySelector('span').textContent = 'LINKED'; }
   // put real video candidates first if the page itself is not a video page
   renderTargets();
   select(targets[0]);
