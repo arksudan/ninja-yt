@@ -29,7 +29,10 @@
     .o.v{background:#5a0c06;border-color:#ff2b1c;color:#fff}
     .o.v:hover{background:#8a140a}
     .s{font-size:9.5px;color:#5d7f8e;letter-spacing:.06em;min-height:12px;word-break:break-word}
-    .s.ok{color:#3dffa8}.s.err{color:#ff2b1c}`;
+    .s.ok{color:#3dffa8}.s.err{color:#ff2b1c}
+    .cp{padding:6px 7px;text-align:center;cursor:pointer;background:#ff2b1c;color:#000;font-weight:700;letter-spacing:.1em}
+    .cp:hover{background:#fff}
+    .cpt{font-size:9px;color:#5d7f8e}`;
 
   // iframe src -> { url for yt-dlp, site, thumb }
   function parse(src) {
@@ -62,7 +65,26 @@
   };
 
   let cur = null, menuT = null, hideT = 0, status = null;
-  const say = (t, cls = '') => { if (status) { status.textContent = t; status.className = 's ' + cls; } };
+  const say = (t, cls = '') => { if (status) { status.textContent = t; status.className = 's ' + cls; menu.querySelectorAll('.cp, .cpt').forEach(n => n.remove()); } };
+  // copy-to-clipboard inside the closed shadow root (works on a click = user gesture)
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+    const ta = document.createElement('textarea'); ta.value = t; root.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    ta.remove(); return ok;
+  }
+  const fallbackReport = (r, what) => `===== NINJA YT FAILURE REPORT =====\nwhere: ${location.href}\nwhat: ${what}\nERROR: ${(r && r.error) || 'no reply from the extension'}\n(the extension did not answer — it may have been reloaded; refresh the page)\nuser agent: ${navigator.userAgent}`;
+  // red error line + "COPY REPORT" button with the full report the background built
+  function sayErr(r, what) {
+    say('✗ ' + ((r && r.error) || 'failed'), 'err');
+    menu.querySelectorAll('.cp, .cpt').forEach(n => n.remove());
+    const report = (r && r.report) || fallbackReport(r, what);
+    const b = document.createElement('div'); b.className = 'cp'; b.textContent = '⧉ COPY REPORT';
+    const t = document.createElement('div'); t.className = 'cpt'; t.textContent = 'paste it to the AI with HANDOFF.md';
+    b.onclick = async e => { stop(e); const ok = await copyText(report); b.textContent = ok ? '✓ COPIED' : '✗ COPY FAILED'; setTimeout(() => b.textContent = '⧉ COPY REPORT', 1500); };
+    status.after(b, t); placeMenu();
+  }
+
 
   function place() {
     if (!cur || !cur.el.isConnected) return hide(true);
@@ -130,7 +152,7 @@
       const r = await send({ type: 'job', wait: true, label, title: name || t.info.url,
         msg: { ...msg, url: t.info.url, referer: location.href, name: name || undefined } });
       if (menuT !== t) return;
-      r && r.ok ? say('✓ saved: ' + (r.files || []).join(', '), 'ok') : say('✗ ' + ((r && r.error) || 'failed'), 'err');
+      r && r.ok ? say('✓ saved: ' + (r.files || []).join(', '), 'ok') : sayErr(r, label + ' ' + t.info.url);
       placeMenu();
     };
     const bind = () => menu.querySelectorAll('[data-q]').forEach(o => o.onclick = e => { stop(e); run(o, { action: 'video', q: o.dataset.q, vf: 'mp4' }, t.info.site + ' VIDEO ' + o.textContent); });
@@ -147,7 +169,8 @@
           bind();
         }
         say(r.title || '');
-      } else say('qualities unknown — BEST still works');
+      } else if (/native messaging|host/i.test((r && r.error) || '')) sayErr(r, 'read qualities ' + t.info.url);
+      else say('qualities unknown — BEST still works');
       placeMenu();
     });
   }

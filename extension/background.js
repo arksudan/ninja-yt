@@ -56,8 +56,15 @@ function hints(error, os) {
     'FIX: run install.sh again (it writes the right ID), then restart the browser.',
   ];
   if (/failed to start|exited|disconnected/i.test(e)) return [
-    'CAUSE: the browser found the host manifest but could not run host/ytdlp_host.py (bad python in shebang line 1, not executable, quarantined, or it crashed).',
-    'FIX: bash install.sh again. Test by hand with the command in FRIEND-SETUP.md ("tail -c +5").',
+    'CAUSE: the browser found the host manifest but the host stopped before answering. Look at "path" in the host manifest (diagnostics below):',
+    '  1) MOST COMMON on macOS: the path is inside ~/Desktop, ~/Documents, ~/Downloads or iCloud Drive. macOS privacy (TCC) does not let',
+    '     processes started by the browser read those folders, so the host never runs (it works from Terminal, which has access).',
+    '     FIX: bash install.sh again (v3.9+ copies the host to ~/Library/Application Support/NinjaYT and links that copy),',
+    '     or move the NinjaYT folder to e.g. ~/Applications/NinjaYT and run install.sh there,',
+    '     or System Settings > Privacy & Security > Full Disk Access > enable the browser.',
+    '  2) no usable python (the host starts with an sh launcher that tries /opt/homebrew, /usr/local, python.org, then /usr/bin/python3): brew install python',
+    '  3) host file not executable / quarantined: chmod +x host/ytdlp_host.py; xattr -dr com.apple.quarantine <NinjaYT folder>',
+    '  4) the host crashed: run it by hand (FRIEND-SETUP.md, "tail -c +5" command) and read the traceback.',
   ];
   if (/yt-dlp not found|ffmpeg not found/i.test(e)) return ['FIX: brew install yt-dlp ffmpeg'];
   const upd = os === 'win' ? 'run install.bat again (it updates yt-dlp)' : 'brew upgrade yt-dlp';

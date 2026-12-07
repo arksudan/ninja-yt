@@ -33,6 +33,9 @@
     .o.v:hover{background:#8a140a}
     .s{font-size:9.5px;color:#5d7f8e;letter-spacing:.06em;min-height:12px;word-break:break-word}
     .s.ok{color:#3dffa8}.s.err{color:#ff2b1c}
+    .cp{padding:6px 7px;text-align:center;cursor:pointer;background:#ff2b1c;color:#000;font-weight:700;letter-spacing:.1em}
+    .cp:hover{background:#fff}
+    .cpt{font-size:9px;color:#5d7f8e}
     .all{position:fixed;z-index:2147483645;pointer-events:auto;top:76px;right:20px;display:none;align-items:center;gap:8px;
       padding:8px 12px;cursor:pointer;background:#03060bf2;border:1px solid #0b7d8f;color:#22e6ff;
       font:700 11px "SF Mono",Menlo,monospace;letter-spacing:.14em;box-shadow:0 0 14px #22e6ff44,0 6px 20px #000a;
@@ -110,7 +113,26 @@
   const modAt = (x, y) => document.elementsFromPoint(x, y).find(n => n.tagName === 'IFRAME' && n.closest('.project-module'));
 
   let cur = null, menuT = null, hideT = 0, status = null;
-  const say = (t, cls = '') => { if (status) { status.textContent = t; status.className = 's ' + cls; } };
+  const say = (t, cls = '') => { if (status) { status.textContent = t; status.className = 's ' + cls; menu.querySelectorAll('.cp, .cpt').forEach(n => n.remove()); } };
+  // copy-to-clipboard inside the closed shadow root (works on a click = user gesture)
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+    const ta = document.createElement('textarea'); ta.value = t; root.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+    ta.remove(); return ok;
+  }
+  const fallbackReport = (r, what) => `===== NINJA YT FAILURE REPORT =====\nwhere: ${location.href}\nwhat: ${what}\nERROR: ${(r && r.error) || 'no reply from the extension'}\n(the extension did not answer — it may have been reloaded; refresh the page)\nuser agent: ${navigator.userAgent}`;
+  // red error line + "COPY REPORT" button with the full report the background built
+  function sayErr(r, what) {
+    say('✗ ' + ((r && r.error) || 'failed'), 'err');
+    menu.querySelectorAll('.cp, .cpt').forEach(n => n.remove());
+    const report = (r && r.report) || fallbackReport(r, what);
+    const b = document.createElement('div'); b.className = 'cp'; b.textContent = '⧉ COPY REPORT';
+    const t = document.createElement('div'); t.className = 'cpt'; t.textContent = 'paste it to the AI with HANDOFF.md';
+    b.onclick = async e => { stop(e); const ok = await copyText(report); b.textContent = ok ? '✓ COPIED' : '✗ COPY FAILED'; setTimeout(() => b.textContent = '⧉ COPY REPORT', 1500); };
+    status.after(b, t); placeMenu();
+  }
+
 
   function place() {
     if (!cur || !cur.el.isConnected) return hide(true);
@@ -194,7 +216,7 @@
         stop(e); say('downloading ' + o.textContent + '…');
         const r = await dlImage(t.file, o.dataset.s, title());
         if (menuT !== t) return;
-        r.ok ? say('✓ saved to Downloads/Ninja YT', 'ok') : say('✗ ' + (r.error || 'failed'), 'err');
+        r.ok ? say('✓ saved to Downloads/Ninja YT', 'ok') : sayErr(r, 'Behance image ' + o.textContent + ' ' + t.file);
       });
     } else {
       menu.innerHTML = `<div class="h">▸ VIDEO</div><div class="r">${[['best', 'BEST'], ['1080', '1080'], ['720', '720'], ['480', '480']].map(([q, l]) => `<div class="o v" data-q="${q}">${l}</div>`).join('')}</div><div class="s"></div>`;
@@ -205,7 +227,7 @@
         const r = await send({ type: 'job', wait: true, label: 'BEHANCE VIDEO ' + o.textContent, title: title(),
           msg: { action: 'video', url: t.url, referer: location.href, q: o.dataset.q, vf: 'mp4', name: title() } });
         if (menuT !== t) return;
-        r && r.ok ? say('✓ saved: ' + (r.files || []).join(', '), 'ok') : say('✗ ' + ((r && r.error) || 'failed'), 'err');
+        r && r.ok ? say('✓ saved: ' + (r.files || []).join(', '), 'ok') : sayErr(r, 'Behance video ' + t.url);
       });
     }
   }
@@ -220,10 +242,16 @@
     document.querySelectorAll('.project-module iframe').forEach(f => { const u = embedUrl(f.src || f.getAttribute('data-src')); if (u) videos.add(u); });
     return { files: [...files], videos: [...videos] };
   }
-  let busy = false;
+  let busy = false, allReport = '';
   all.addEventListener('click', async e => {
     stop(e);
     if (busy) return;
+    if (allReport) {   // second click after a run with failures: copy the reports
+      const ok = await copyText(allReport); allReport = '';
+      const label = all.querySelector('span'); label.textContent = ok ? '✓ REPORT COPIED' : '✗ COPY FAILED';
+      setTimeout(() => { label.textContent = '⬇ ALL MEDIA'; }, 2500);
+      return;
+    }
     // lazy images: scroll the whole project once so every module loads its picture
     busy = true; all.classList.add('busy');
     const label = all.querySelector('span'), bar = all.querySelector('.bar b');
@@ -233,7 +261,7 @@
     scrollTo(0, y);
     const { files, videos } = collect();
     const folder = title(), total = files.length + videos.length;
-    let done = 0, bad = 0;
+    let done = 0, bad = 0; const fails = [];
     const tick = () => { label.textContent = `${done}/${total}`; bar.style.width = (total ? done / total * 100 : 100) + '%'; };
     tick();
     // images 3 at a time
@@ -242,14 +270,20 @@
       while (q.length) {
         const f = q.shift(), n = String(files.indexOf(f) + 1).padStart(3, '0');
         const r = await dlImage(f, 'source', n + ' ' + folder, folder);
-        if (!r.ok) bad++; done++; tick();
+        if (!r.ok) { bad++; fails.push((r.report || fallbackReport(r, 'image ' + f))); } done++; tick();
       }
     }));
     for (const u of videos) {   // videos one by one through yt-dlp
       const r = await send({ type: 'job', wait: true, label: 'BEHANCE VIDEO', title: folder, msg: { action: 'video', url: u, referer: location.href, q: 'best', vf: 'mp4', name: folder } });
-      if (!r || !r.ok) bad++; done++; tick();
+      if (!r || !r.ok) { bad++; fails.push((r && r.report) || fallbackReport(r, 'video ' + u)); } done++; tick();
     }
     label.textContent = bad ? `✓ ${total - bad}  ✗ ${bad}` : `✓ ${total} SAVED`;
+    if (bad) {   // keep the result and let a click copy every failure report
+      allReport = `${bad} of ${total} items failed on ${location.href}\n\n` + fails.join('\n\n');
+      label.textContent += '  ⧉ COPY REPORT';
+      all.classList.remove('busy'); bar.style.width = '0'; busy = false;
+      return;
+    }
     setTimeout(() => { label.textContent = '⬇ ALL MEDIA'; all.classList.remove('busy'); bar.style.width = '0'; busy = false; }, 4000);
   });
 })();

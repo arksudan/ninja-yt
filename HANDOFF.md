@@ -174,3 +174,9 @@ The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfap
   - `REPO` is read from `repo_path.txt` when it exists, for the updater.
   - The git updater still cannot touch a repo on Desktop from Chrome, for the same TCC reason. Keep the repo elsewhere, or update with `git pull` in Terminal.
 - **Alternative without the copy:** in System Settings → Privacy & Security → Full Disk Access, enable Google Chrome.
+
+## v3.10 — failure reports everywhere (2026-12-07)
+- **Behance and embed menus:** every failure (image, video, quality read) now shows the error plus a red **⧉ COPY REPORT** button. It copies the full report that `background.js` built. If the extension did not answer, it copies a short fallback report.
+- **Behance ⬇ ALL MEDIA:** after a run with failures the button reads `✓ n ✗ m ⧉ COPY REPORT`. Clicking it copies every failed item's report in one text.
+- **Report hint for "Native host has exited" on macOS:** it now names the TCC cause first (host path inside Desktop, Documents, Downloads or iCloud) with the three fixes. After that come no python, not executable or quarantined, and crash.
+- **Verified:** on a local test page with a stubbed failure, both the menu COPY REPORT button and the ALL MEDIA failure state render.
