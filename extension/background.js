@@ -133,7 +133,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       const key = 'info:' + m.url;
       const cached = (await chrome.storage.session.get(key))[key];
       if (cached && cached.ok) return reply(cached);
-      const req = { action: 'info', url: m.url };
+      const req = { action: 'info', url: m.url, ...(m.referer ? { referer: m.referer } : {}) };
       const r = await native(req);
       if (r.ok) await chrome.storage.session.set({ [key]: r });
       reply(await withReport(r, { where, label: 'read video info', request: req }));

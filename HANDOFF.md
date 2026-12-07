@@ -147,3 +147,17 @@ The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfap
 - **Not verified:**
   - A real click inside Chrome with v3.7 loaded.
   - Behance's own uploaded videos (Adobe CCV player): yt-dlp has no Behance extractor, so those may fail.
+
+## v3.8 — YouTube / Vimeo embeds anywhere (2026-12-07)
+- New `extension/embeds.js`: a content script on `<all_urls>`, top frame only. It is excluded on behance.net, youtube.com and vimeo.com.
+  - **Button:** hovering an `<iframe>` from `youtube(-nocookie).com/embed/<id>` or `player.vimeo.com/video/<id>[?h=]` shows the kunai at the bottom-right, above the player controls. It uses mouseover on the iframe element, because the inside of the iframe sends no events.
+  - **Menu:** shows the real qualities from `info`, plus BEST, MP3 and M4A.
+  - **Job:** sends the canonical URL (`youtube.com/watch?v=` or `player.vimeo.com/video/…`) together with `referer` = the page URL.
+  - **Icon colour:** for YouTube it comes from the `i.ytimg.com` thumbnail through `tone`. Vimeo stays turquoise.
+- **Behance:** embeds get the same canonical URL and referer, both in the hover button and in ⬇ ALL MEDIA.
+- **Host:** `ytdlp(args, url, referer)`. The `video`, `audio` and `info` actions accept `msg.referer` and pass it as `--referer`. Private Vimeo embeds need it.
+- **Manifest:** v3.8. Adds host permission `https://i.ytimg.com/*` and the `embeds.js` content script. Chrome will show a "read data on all sites" warning.
+- **Verified:**
+  - The Vimeo embed from a Behance project, passed with its referer through the host, returned `info` with 1080, 720, 360 and 240.
+  - The URL parser was unit-tested.
+- **Not verified:** a real hover or click in Chrome.

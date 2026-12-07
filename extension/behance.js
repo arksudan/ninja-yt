@@ -89,13 +89,22 @@
     if (v) return { el: v, kind: 'video', url: videoUrl(v) };
     const img = el.tagName === 'IMG' ? el : (el.closest('picture') || el).querySelector?.('img');
     if (img) { const file = imageFile(img); if (file) return { el: img, kind: 'image', file }; }
-    const f = mod.querySelector('iframe');
-    if (f && /^https?:/.test(f.src)) return { el: f, kind: 'video', url: f.src };
+    const f = el.tagName === 'IFRAME' ? el : mod.querySelector('iframe');
+    const fu = f && embedUrl(f.src || f.getAttribute('data-src'));
+    if (fu) return { el: f, kind: 'video', url: fu };
     return null;
   }
   function videoUrl(v) {
     const s = v.currentSrc || v.src || v.querySelector('source')?.src || '';
     return /^https?:/.test(s) ? s : location.href;   // blob: (streamed) → let yt-dlp read the page
+  }
+  // YouTube / Vimeo embeds -> URL yt-dlp likes (Vimeo needs this page as referer)
+  function embedUrl(src) {
+    let m = String(src || '').match(/^https?:\/\/(?:www\.)?youtube(?:-nocookie)?\.com\/embed\/([\w-]{11})/);
+    if (m) return 'https://www.youtube.com/watch?v=' + m[1];
+    m = String(src || '').match(/^https?:\/\/player\.vimeo\.com\/video\/(\d+)(?:[^#]*?[?&]h=([0-9a-f]+))?/);
+    if (m) return 'https://player.vimeo.com/video/' + m[1] + (m[2] ? '?h=' + m[2] : '');
+    return /^https?:/.test(src || '') && !/script\.google\.com/.test(src) ? src : null;
   }
   // iframes swallow mouse events: track them with a hit test on the module under the pointer
   const modAt = (x, y) => document.elementsFromPoint(x, y).find(n => n.tagName === 'IFRAME' && n.closest('.project-module'));
@@ -194,7 +203,7 @@
       menu.querySelectorAll('[data-q]').forEach(o => o.onclick = async e => {
         stop(e); say('downloading video ' + o.textContent + '…');
         const r = await send({ type: 'job', wait: true, label: 'BEHANCE VIDEO ' + o.textContent, title: title(),
-          msg: { action: 'video', url: t.url, q: o.dataset.q, vf: 'mp4', name: title() } });
+          msg: { action: 'video', url: t.url, referer: location.href, q: o.dataset.q, vf: 'mp4', name: title() } });
         if (menuT !== t) return;
         r && r.ok ? say('✓ saved: ' + (r.files || []).join(', '), 'ok') : say('✗ ' + ((r && r.error) || 'failed'), 'err');
       });
@@ -208,7 +217,7 @@
       for (const u of [n.currentSrc, n.src, n.getAttribute('data-src'), n.srcset]) { const f = fileOf(u); if (f) { files.add(f); break; } }
     });
     document.querySelectorAll('.project-module video').forEach(v => videos.add(videoUrl(v)));
-    document.querySelectorAll('.project-module iframe').forEach(f => { if (/^https?:/.test(f.src) && !/script\.google\.com/.test(f.src)) videos.add(f.src); });
+    document.querySelectorAll('.project-module iframe').forEach(f => { const u = embedUrl(f.src || f.getAttribute('data-src')); if (u) videos.add(u); });
     return { files: [...files], videos: [...videos] };
   }
   let busy = false;
@@ -237,7 +246,7 @@
       }
     }));
     for (const u of videos) {   // videos one by one through yt-dlp
-      const r = await send({ type: 'job', wait: true, label: 'BEHANCE VIDEO', title: folder, msg: { action: 'video', url: u, q: 'best', vf: 'mp4', name: folder } });
+      const r = await send({ type: 'job', wait: true, label: 'BEHANCE VIDEO', title: folder, msg: { action: 'video', url: u, referer: location.href, q: 'best', vf: 'mp4', name: folder } });
       if (!r || !r.ok) bad++; done++; tick();
     }
     label.textContent = bad ? `✓ ${total - bad}  ✗ ${bad}` : `✓ ${total} SAVED`;

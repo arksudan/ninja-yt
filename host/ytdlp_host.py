@@ -113,9 +113,11 @@ def fix_url(url):
     return url, []
 
 
-def ytdlp(args, url):
+def ytdlp(args, url, referer=None):
     """Run yt-dlp; if the site wants a login, retry with Chrome's cookies."""
     url, extra_args = fix_url(url)
+    if referer and '--referer' not in extra_args and str(referer).startswith('http'):
+        extra_args = extra_args + ['--referer', str(referer)]   # embedded players (Vimeo) check the page they sit on
     base = YTDLP + ['--ffmpeg-location', FFMPEG or 'ffmpeg', '--no-playlist', '--no-warnings', '--encoding', 'utf-8'] + extra_args
     p = run(base + args + [url])
     if p.returncode != 0 and NEEDS_LOGIN.search(p.stderr or ''):
@@ -206,10 +208,10 @@ def new_files(before):
     return sorted(f for f, t in after.items() if f not in before or t > before[f])
 
 
-def info(url):
+def info(url, referer=None):
     if not YTDLP:
         return {'ok': False, 'error': YTDLP_MISSING}
-    p = ytdlp(['-J'], url)
+    p = ytdlp(['-J'], url, referer)
     if p.returncode != 0:
         return fail(p)
     d = json.loads(p.stdout)
@@ -287,7 +289,7 @@ def media(msg):
         args += ['-f', sel, '--merge-output-format', vf]
         if vf in ('mp4', 'mov'):
             args += ['--remux-video', vf]
-    p = ytdlp(args, url)
+    p = ytdlp(args, url, msg.get('referer'))
     if p.returncode != 0:
         return fail(p)
     path = (p.stdout.strip().splitlines() or [''])[-1]
@@ -326,7 +328,7 @@ def main():
         elif a == 'diag':
             send(diag())
         elif a == 'info':
-            send(info(msg['url']))
+            send(info(msg['url'], msg.get('referer')))
         elif a in ('video', 'audio'):
             send(media(msg))
         elif a in ('update_check', 'update_apply'):
