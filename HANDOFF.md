@@ -161,3 +161,16 @@ The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfap
   - The Vimeo embed from a Behance project, passed with its referer through the host, returned `info` with 1080, 720, 360 and 240.
   - The URL parser was unit-tested.
 - **Not verified:** a real hover or click in Chrome.
+
+## v3.9 — fix "Native host has exited" on macOS (2026-12-07)
+- **Cause, verified in Chrome:** the repo lives in `~/Desktop`. macOS privacy (TCC) does not let processes that Chrome starts read Desktop, Documents, Downloads or iCloud Drive. Chrome exec'd `ytdlp_host.py` but could not read it, so not even line 1 ran, and the error was "Native host has exited".
+  - Pointing the host manifest at a copy in `~/Library/Application Support/NinjaYT/` fixed it. A Behance Vimeo embed then downloaded from the real hover menu ("✓ saved").
+- **`install.sh`:**
+  - When the NinjaYT folder is in one of those places, it copies the host to `~/Library/Application Support/NinjaYT/ytdlp_host.py`. It writes `repo_path.txt` next to the copy and points every browser manifest at the copy.
+  - **Run install.sh again after every update.**
+  - It no longer rewrites the shebang, so the git checkout stays clean.
+- **`host/ytdlp_host.py`:**
+  - The first lines are an sh/python polyglot launcher. It prefers `/opt/homebrew`, `/usr/local` or python.org python, then falls back to `/usr/bin/python3`.
+  - `REPO` is read from `repo_path.txt` when it exists, for the updater.
+  - The git updater still cannot touch a repo on Desktop from Chrome, for the same TCC reason. Keep the repo elsewhere, or update with `git pull` in Terminal.
+- **Alternative without the copy:** in System Settings → Privacy & Security → Full Disk Access, enable Google Chrome.

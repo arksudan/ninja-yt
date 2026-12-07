@@ -1,10 +1,23 @@
-#!/usr/bin/env python3
+#!/bin/sh
+"true" '''\'
+# Shell part (Python sees a string): Chrome starts this file directly. Use a real python,
+# not Apple's /usr/bin/python3 stub, which dies when a GUI app like Chrome launches it.
+for p in /opt/homebrew/bin/python3 /usr/local/bin/python3 /Library/Frameworks/Python.framework/Versions/Current/bin/python3 /usr/bin/python3; do
+  [ -x "$p" ] && exec "$p" "$0" "$@"
+done
+exec python3 "$0" "$@"
+'''
 """Ninja YT native host: talks to the Chrome extension and runs yt-dlp. Works on macOS and Windows."""
 import sys, json, struct, subprocess, os, re, shutil, glob
 
 WIN = os.name == 'nt'
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
+try:   # install.sh copied the host out of a macOS-protected folder: the git checkout is elsewhere
+    with open(os.path.join(HERE, 'repo_path.txt'), encoding='utf-8') as _f:
+        REPO = _f.read().strip() or REPO
+except OSError:
+    pass
 
 if WIN:
     import msvcrt   # native messaging is binary: no \r\n translation on stdin/stdout

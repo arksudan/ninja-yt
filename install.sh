@@ -33,12 +33,24 @@ fi
 echo "-- python: $PY"
 
 # ---- prepare the host ----
-sed -i '' "1s|.*|#!$PY|" "$HOST"
+# (no shebang rewrite: the host's first lines are a small sh launcher that picks a real python)
 chmod +x "$HOST"
 xattr -dr com.apple.quarantine "$DIR" 2>/dev/null || true
 
+# macOS privacy (TCC) stops Chrome from reading Desktop / Documents / Downloads / iCloud Drive,
+# so a host stored there is never started ("Native host has exited"). Run a copy from Application Support.
+RUNHOST="$HOST"
+case "$DIR" in
+  "$HOME/Desktop"*|"$HOME/Documents"*|"$HOME/Downloads"*|"$HOME/Library/Mobile Documents"*)
+    RUN="$SUP/NinjaYT"
+    mkdir -p "$RUN" && cp "$HOST" "$RUN/ytdlp_host.py" && chmod 755 "$RUN/ytdlp_host.py" && printf '%s' "$DIR" > "$RUN/repo_path.txt" \
+      && { RUNHOST="$RUN/ytdlp_host.py"; echo "-- folder is in a protected place: Chrome will run a copy of the host from $RUN"; echo "   (run install.sh again after every update)"; } \
+      || { echo "!! could not copy the host to $RUN"; WARN=1; }
+    ;;
+esac
+
 # ---- link the host to every Chromium browser (Chrome always, even if never opened yet) ----
-MANIFEST="$("$PY" -c 'import json,sys; print(json.dumps({"name":sys.argv[1],"description":"yt-dlp","path":sys.argv[2],"type":"stdio","allowed_origins":["chrome-extension://%s/" % sys.argv[3]]}))' "$NAME" "$HOST" "$ID")"
+MANIFEST="$("$PY" -c 'import json,sys; print(json.dumps({"name":sys.argv[1],"description":"yt-dlp","path":sys.argv[2],"type":"stdio","allowed_origins":["chrome-extension://%s/" % sys.argv[3]]}))' "$NAME" "$RUNHOST" "$ID")"
 LINKED=0
 for d in "Google/Chrome" "Google/Chrome Beta" "Google/Chrome Canary" "Chromium" "BraveSoftware/Brave-Browser" "Microsoft Edge" "Arc/User Data" "Vivaldi"; do
   base="$SUP/$d"
@@ -63,7 +75,7 @@ fi
 echo "-- verify"
 for f in "$SUP"/*/NativeMessagingHosts/$NAME.json "$SUP"/*/*/NativeMessagingHosts/$NAME.json; do
   [ -f "$f" ] || continue
-  "$PY" - "$f" "$HOST" "$ID" <<'EOF'
+  "$PY" - "$f" "$RUNHOST" "$ID" <<'EOF'
 import json, os, sys
 f, host, id_ = sys.argv[1:]
 try:
@@ -80,7 +92,7 @@ done
 
 echo "-- self test (should start with {\"ok\": true)"
 "$PY" -c "import json,struct,sys;m=json.dumps({'action':'info','url':'https://www.youtube.com/watch?v=jNQXAC9IVRw'}).encode();sys.stdout.buffer.write(struct.pack('I',len(m))+m)" \
-  | "$HOST" | tail -c +5 | head -c 200; echo
+  | "$RUNHOST" | tail -c +5 | head -c 200; echo
 
 echo
 [ "$WARN" = 1 ] && echo "Finished WITH WARNINGS (see !! lines above). If stuck: bash \"$DIR/doctor.sh\" and send the copied report."
