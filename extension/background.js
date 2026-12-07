@@ -165,7 +165,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     const id8 = (m.url.match(/\/([0-9a-f]{8})[0-9a-f]*\.\w+$/) || [, Date.now().toString(36)])[1];
     const ctx = { where, label: 'image download (chrome.downloads)', request: { url: m.url, name: m.name }, skipDiag: true };
     const fail = async (error, extra) => reply(await withReport({ ok: false, error, ...extra }, ctx));
-    chrome.downloads.download({ url: m.url, filename: `Ninja YT/${base} [${id8}].${ext}`, conflictAction: 'uniquify' }, id => {
+    const sub = m.folder ? String(m.folder).replace(/[\\/:*?"<>|\n\r\t~]+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 80) + '/' : '';
+    chrome.downloads.download({ url: m.url, filename: `Ninja YT/${sub}${base} [${id8}].${ext}`, conflictAction: 'uniquify' }, id => {
       if (chrome.runtime.lastError || id === undefined) return fail(chrome.runtime.lastError?.message || 'download failed');
       const watch = d => {
         if (d.id !== id || !d.state) return;
@@ -180,6 +181,19 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       };
       chrome.downloads.onChanged.addListener(watch);
     });
+    return true;
+  }
+  if (m.type === 'tone') {   // is this picture mostly light? (Behance CDN has no CORS, so pages cannot read its pixels)
+    (async () => {
+      try {
+        const b = await (await fetch(m.url)).blob();
+        const bm = await createImageBitmap(b, { resizeWidth: 16, resizeHeight: 16, resizeQuality: 'medium' });
+        const cv = new OffscreenCanvas(16, 16), x = cv.getContext('2d'); x.drawImage(bm, 0, 0);
+        const d = x.getImageData(0, 0, 16, 16).data; let light = 0;
+        for (let i = 0; i < d.length; i += 4) if (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2] > 128) light++;
+        reply({ light: light > 128 });
+      } catch (e) { reply({ error: String(e) }); }
+    })();
     return true;
   }
   if (m.type === 'report') {   // popup asks for a report about its own failure
@@ -199,7 +213,9 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
 // After install / update / reload, open Pinterest tabs still run the old (dead) script:
 // put the fresh one in so the pin button keeps working without a page refresh.
 chrome.runtime.onInstalled.addListener(async () => {
-  let tabs = [];
-  try { tabs = await chrome.tabs.query({ url: chrome.runtime.getManifest().content_scripts[0].matches }); } catch (e) {}
-  for (const t of tabs) chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['pinterest.js'] }).catch(() => {});
+  for (const cs of chrome.runtime.getManifest().content_scripts) {
+    let tabs = [];
+    try { tabs = await chrome.tabs.query({ url: cs.matches }); } catch (e) {}
+    for (const t of tabs) chrome.scripting.executeScript({ target: { tabId: t.id }, files: cs.js }).catch(() => {});
+  }
 });

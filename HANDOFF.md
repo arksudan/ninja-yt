@@ -123,3 +123,27 @@ The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfap
   python3 -c "import json,struct,sys;m=json.dumps({'action':'info','url':'https://youtu.be/rbdREwmBdSg'}).encode();sys.stdout.buffer.write(struct.pack('I',len(m))+m)" | host/ytdlp_host.py | tail -c +5
   ```
 - Never commit `key.pem`; it is not included in this bundle.
+
+## v3.7 — Behance (2026-12-07)
+- New content script `extension/behance.js` on `https://www.behance.net/*`.
+  - **Per-item button:** a hover button sits at the bottom-right of every project image, GIF or video. It uses the same kunai, top-layer popover and closed shadow root as the Pinterest button.
+  - **Images and GIFs:** the CDN is `https://mir-s3-cdn-cf.behance.net/project_modules/<size>/<file>`. Sizes are `source` (ORIGINAL), `fs`, `1400`, `max_1200` and `disp` (600). If a size is missing, it falls back to the next smaller one. GIFs keep `.gif`.
+  - **Videos:** a `<video>` with an http src is sent as-is. A blob: video sends the page URL. Embeds (YouTube, Vimeo, other iframes) send the iframe `src`. All of them go to the host as a `video` job through yt-dlp. A pointermove hit test catches iframes, because they swallow mouseover.
+  - **Download all:** a **⬇ ALL MEDIA** button sits top-right on `/gallery/<id>/…` pages.
+    - It scrolls the whole project once so lazy images load, then collects every module image and video.
+    - Images download 3 at a time into `Downloads/Ninja YT/<project title>/NNN <title> [id].ext`.
+    - Videos go one by one through yt-dlp.
+    - It shows a progress bar and an n/total counter.
+    - Google Apps Script iframes are skipped.
+- `background.js`:
+  - `dl` accepts an optional `folder`.
+  - The new `tone` message fetches an image and tells whether it is mostly light (16×16 OffscreenCanvas). Behance's CDN sends no CORS headers, so the page itself cannot read the pixels. This sets the icon colour: turquoise when the image is light, red when dark.
+  - `onInstalled` re-injects every content script, not only pinterest.js.
+- `manifest.json`: v3.7, the `behance.js` content script, and `host_permissions: ["https://mir-s3-cdn-cf.behance.net/*"]` for `tone`.
+- **Verified:** in a live Behance project, with a stubbed extension API:
+  - Collection found 65 images and 2 embeds (Vimeo and YouTube).
+  - The hover button and menu render.
+  - The CDN size folders were checked with curl: `source`, `fs`, `1400`, `max_1200` and `disp` all return 200; `max_3840` returns 302.
+- **Not verified:**
+  - A real click inside Chrome with v3.7 loaded.
+  - Behance's own uploaded videos (Adobe CCV player): yt-dlp has no Behance extractor, so those may fail.
