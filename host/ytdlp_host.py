@@ -257,12 +257,46 @@ def git(*a):
     return run([shutil.which('git') or '/usr/bin/git', '-C', REPO] + list(a), timeout=60)
 
 
-def update(apply):
-    if not os.path.isdir(os.path.join(REPO, '.git')):
-        return {'ok': False, 'error': 'not a git checkout'}
+RELEASES = 'https://api.github.com/repos/arksudan/ninja-yt/releases/latest'
+
+
+def vtuple(v):
+    return tuple(int(x) for x in re.findall(r'\d+', str(v or '0'))[:4]) or (0,)
+
+
+def local_version():
+    try:
+        with open(os.path.join(REPO, 'extension', 'manifest.json'), encoding='utf-8-sig') as f:
+            return json.load(f).get('version')
+    except Exception:
+        return None
+
+
+def fetch(url, dest=None):
+    """GET a URL (urllib, then curl as fallback for Macs without CA certificates for python)."""
+    import urllib.request
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': 'NinjaYT-updater', 'Accept': 'application/vnd.github+json'})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = r.read()
+    except Exception as e:
+        curl = shutil.which('curl') or ('/usr/bin/curl' if os.path.exists('/usr/bin/curl') else None)
+        if not curl:
+            raise RuntimeError(f'download failed: {e}')
+        p = subprocess.run([curl, '-fsSL', '-A', 'NinjaYT-updater', url], capture_output=True, timeout=300)
+        if p.returncode != 0:
+            raise RuntimeError(f'download failed: {e} / curl: {p.stderr.decode(errors="replace").strip()[-200:]}')
+        data = p.stdout
+    if dest:
+        with open(dest, 'wb') as f:
+            f.write(data)
+    return data
+
+
+def git_update(apply):
     f = git('fetch', '-q')
     if f.returncode != 0:
-        return {'ok': False, 'error': (f.stderr.strip().splitlines() or ['git fetch failed'])[-1]}
+        return None   # no access / blocked: fall back to the release zip
     behind = int((git('rev-list', '--count', 'HEAD..@{u}').stdout or '0').strip() or 0)
     remote = git('show', '@{u}:extension/manifest.json')
     try:
@@ -270,13 +304,81 @@ def update(apply):
     except Exception:
         rv = None
     if not apply:
-        return {'ok': True, 'behind': behind, 'remote': rv}
+        return {'ok': True, 'behind': behind, 'remote': rv, 'mode': 'git'}
     if behind == 0:
-        return {'ok': True, 'behind': 0, 'remote': rv, 'updated': False}
+        return {'ok': True, 'behind': 0, 'remote': rv, 'updated': False, 'mode': 'git'}
     p = git('pull', '--ff-only', '-q')
     if p.returncode != 0:
         return {'ok': False, 'error': (p.stderr.strip().splitlines() or ['git pull failed'])[-1]}
-    return {'ok': True, 'behind': 0, 'remote': rv, 'updated': True}
+    refresh_copy()
+    return {'ok': True, 'behind': 0, 'remote': rv, 'updated': True, 'mode': 'git'}
+
+
+def refresh_copy():
+    """install.sh may run the host from a copy (macOS privacy): keep that copy in step with the folder."""
+    src = os.path.join(REPO, 'host', 'ytdlp_host.py')
+    me = os.path.abspath(__file__)
+    if os.path.exists(os.path.join(HERE, 'repo_path.txt')) and os.path.abspath(src) != me and os.path.exists(src):
+        shutil.copy2(src, me)
+        os.chmod(me, 0o755)
+
+
+def release_update(apply):
+    """Zip installs: compare with the latest GitHub release and unpack it over the NinjaYT folder."""
+    rel = json.loads(fetch(RELEASES))
+    rv = (rel.get('tag_name') or '').lstrip('v')
+    lv = local_version()
+    newer = vtuple(rv) > vtuple(lv)
+    if not apply:
+        return {'ok': True, 'behind': 1 if newer else 0, 'remote': rv, 'local': lv, 'mode': 'release'}
+    if not newer:
+        return {'ok': True, 'behind': 0, 'remote': rv, 'local': lv, 'updated': False, 'mode': 'release'}
+    asset = next((a for a in rel.get('assets') or [] if a.get('name', '').endswith('.zip')), None)
+    if not asset:
+        return {'ok': False, 'error': f'release {rv} has no zip attached'}
+    import tempfile, zipfile
+    tmp = tempfile.mkdtemp(prefix='ninjayt-upd-')
+    try:
+        z = os.path.join(tmp, 'u.zip')
+        fetch(asset['browser_download_url'], z)
+        out = os.path.join(tmp, 'x')
+        with zipfile.ZipFile(z) as zf:
+            for n in zf.namelist():   # refuse paths that escape the folder
+                if n.startswith('/') or '..' in n.replace('\\', '/').split('/'):
+                    return {'ok': False, 'error': f'unsafe path in update zip: {n}'}
+            zf.extractall(out)
+        src = os.path.join(out, 'NinjaYT') if os.path.isdir(os.path.join(out, 'NinjaYT')) else out
+        if not os.path.isfile(os.path.join(src, 'extension', 'manifest.json')):
+            return {'ok': False, 'error': 'update zip does not look like NinjaYT'}
+        try:
+            for d, _, files in os.walk(src):
+                rel_d = os.path.relpath(d, src)
+                os.makedirs(os.path.join(REPO, rel_d), exist_ok=True)
+                for fn in files:
+                    shutil.copy2(os.path.join(d, fn), os.path.join(REPO, rel_d, fn))
+        except PermissionError as e:
+            return {'ok': False, 'error': (f'cannot write the NinjaYT folder ({REPO}): {e}. '
+                    'On macOS the browser may not write Desktop/Documents/Downloads — move NinjaYT to e.g. '
+                    '~/Applications/NinjaYT and run install.sh there, or give the browser Full Disk Access.')}
+        for f in ('host/ytdlp_host.py', 'install.sh', 'doctor.sh'):
+            fp = os.path.join(REPO, f)
+            if os.path.exists(fp) and not WIN:
+                os.chmod(fp, 0o755)
+        refresh_copy()
+        return {'ok': True, 'behind': 0, 'remote': rv, 'local': lv, 'updated': True, 'mode': 'release'}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def update(apply):
+    if os.path.isdir(os.path.join(REPO, '.git')):
+        r = git_update(apply)
+        if r is not None:
+            return r
+    try:
+        return release_update(apply)
+    except Exception as e:
+        return {'ok': False, 'error': f'update failed: {e}'}
 
 
 def media(msg):

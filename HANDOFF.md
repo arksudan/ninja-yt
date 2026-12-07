@@ -180,3 +180,17 @@ The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfap
 - **Behance ⬇ ALL MEDIA:** after a run with failures the button reads `✓ n ✗ m ⧉ COPY REPORT`. Clicking it copies every failed item's report in one text.
 - **Report hint for "Native host has exited" on macOS:** it now names the TCC cause first (host path inside Desktop, Documents, Downloads or iCloud) with the three fixes. After that come no python, not executable or quarantined, and crash.
 - **Verified:** on a local test page with a stubbed failure, both the menu COPY REPORT button and the ALL MEDIA failure state render.
+
+## v3.11 — update button works for zip installs (2026-12-07)
+- The repo is now **public**, so the host can read `https://api.github.com/repos/arksudan/ninja-yt/releases/latest` without a token.
+- `update(apply)` in the host:
+  - **git mode:** when `.git` exists and `git fetch` works, it runs `git pull --ff-only` as before.
+  - **release mode:** otherwise it compares the latest release tag with `extension/manifest.json` version. It downloads the release's `.zip` with urllib, falling back to curl, and refuses paths that escape the folder. It unpacks the zip over the NinjaYT folder and restores the exec bits.
+  - Both modes then refresh the Application Support host copy when `repo_path.txt` exists. The popup reloads the extension afterwards.
+- **Old versions (≤ 3.10) installed from a zip cannot update themselves.** Their button only knows git. Install 3.11 by hand once; after that, the button pulls every new release.
+- **To publish an update:**
+  1. Bump `extension/manifest.json`.
+  2. Commit, tag `vX.Y`, and push.
+  3. Run `gh release create vX.Y NinjaYT-vX.Y-mac-win.zip`. The zip must contain a `NinjaYT/` folder.
+- **Verified:** a fake zip install at 3.9 reported `behind: 1, remote 3.10, mode release`, then updated itself to 3.10.
+- **macOS:** when the NinjaYT folder is in Desktop, Documents or Downloads, the browser cannot write there. The update returns an error that says to move the folder.
