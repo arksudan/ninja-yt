@@ -127,9 +127,35 @@ def fix_url(url):
     return url, []
 
 
+def local_stream(msg):
+    """Page stream taken from the browser (yt-dlp has no extractor for the site, and the playlist link
+    has a short-lived token). Save it with absolute URIs and return a file:// URL for yt-dlp."""
+    import tempfile, hashlib
+    from urllib.parse import urljoin, quote
+    base, text = msg['stream_url'], msg['stream_text']
+    def absol(line):
+        if line.startswith('#'):
+            return re.sub(r'URI="([^"]+)"', lambda m: 'URI="%s"' % urljoin(base, m.group(1)), line)
+        return urljoin(base, line) if line.strip() else line
+    if '<MPD' in text[:2000]:
+        if '<BaseURL>' not in text:
+            text = re.sub(r'(<MPD[^>]*>)', lambda m: m.group(1) + '<BaseURL>%s</BaseURL>' % base.rsplit('/', 1)[0] + '/', text, count=1)
+        ext = '.mpd'
+    else:
+        text = '\n'.join(absol(l) for l in text.splitlines())
+        ext = '.m3u8'
+    d = os.path.join(tempfile.gettempdir(), 'ninjayt-streams'); os.makedirs(d, exist_ok=True)
+    f = os.path.join(d, hashlib.sha1(base.encode()).hexdigest()[:16] + ext)
+    with open(f, 'w', encoding='utf-8') as h:
+        h.write(text)
+    return 'file://' + quote(f.replace('\\', '/') if WIN else f)
+
+
 def ytdlp(args, url, referer=None):
     """Run yt-dlp; if the site wants a login, retry with Chrome's cookies."""
     url, extra_args = fix_url(url)
+    if url.startswith('file://'):
+        extra_args = extra_args + ['--enable-file-urls']
     if referer and '--referer' not in extra_args and str(referer).startswith('http'):
         extra_args = extra_args + ['--referer', str(referer)]   # embedded players (Vimeo) check the page they sit on
     base = YTDLP + ['--ffmpeg-location', FFMPEG or 'ffmpeg', '--no-playlist', '--no-warnings', '--encoding', 'utf-8'] + extra_args
@@ -478,6 +504,9 @@ def main():
     msg = read()
     try:
         a = msg.get('action')
+        if msg.get('stream_text') and msg.get('stream_url'):
+            msg['referer'] = msg.get('referer') or msg.get('url')
+            msg['url'] = local_stream(msg)
         if a == 'ping':
             send({'ok': True})
         elif a == 'diag':

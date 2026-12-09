@@ -231,3 +231,14 @@ The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfap
 - **Host:** the launcher tries `runtime/python/bin/python3` first. `runtime/bin` comes first in PATH.
 - At the end the installer opens `chrome://extensions` and reveals the `extension` folder in Finder. Chrome does not allow skipping "Load unpacked".
 - **Verified:** the checksum lookups for all four files. The binary downloads themselves were not run on this machine.
+
+## v3.17 — sites yt-dlp does not support (page stream fallback) (2026-12-09)
+- **Report:** aljazeera360.com/video/… gave "Unsupported URL". The site (Vesper/DCE player) plays plain HLS without DRM. Its master m3u8 link token (`hdnea`) expires about 30 s after page load. The variant links (`hdntl`) last 24 h.
+- **Popup:** when `info` fails with "Unsupported URL", `sniffStream()` runs in every frame of the active tab:
+  - It collects `.m3u8`/`.mpd` URLs from `performance` resource entries, preferring master/manifest/playlist.
+  - It fetches them with `cache:'force-cache'`, so an expired link still comes from the HTTP cache.
+  - It returns the first one that is a master (`#EXT-X-STREAM-INF` or `<MPD`).
+- `info` is retried with `stream`, and the site badge reads PAGE STREAM. Jobs then carry `stream_url`, `stream_text`, `referer` (page) and `name` (tab title).
+- **Host:** `local_stream(msg)` writes the playlist to a temp file with all URIs made absolute (MPD gets a BaseURL). `msg.url` becomes `file://…`, and `ytdlp()` adds `--enable-file-urls`.
+- **Verified:** host info and a 144p download of the test episode came out as h264 + aac, 3093 s.
+- Still needed: the page must be open, and the player must have started.

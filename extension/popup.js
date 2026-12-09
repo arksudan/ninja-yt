@@ -137,7 +137,7 @@ function fillSubs(info) {
 }
 
 async function select(t) {
-  cur = { url: t.url, title: t.title, info: null };
+  cur = { url: t.url, title: t.title, info: null, stream: null };
   renderTargets();
   setThumb(t.thumb);
   $('title').textContent = t.title || t.url;
@@ -146,8 +146,18 @@ async function select(t) {
   $('dur').textContent = '';
   $('loadbar').classList.add('on');
   fillQuality([]); fillSubs(null);
-  const r = await send({ type: 'info', url: t.url });
+  let r = await send({ type: 'info', url: t.url });
   if (cur.url !== t.url) return;
+  if (!r.ok && /unsupported url/i.test(r.error || '')) {
+    // no yt-dlp extractor: take the HLS/DASH playlist the page's own player loaded
+    const st = await sniffStream();
+    if (st && cur.url === t.url) {
+      $('site').textContent = 'PAGE STREAM';
+      const r2 = await send({ type: 'info', url: t.url, stream: st });
+      if (cur.url !== t.url) return;
+      if (r2.ok) { cur.stream = st; r = r2; if (!r.title || /^[0-9a-f]{16}$/.test(r.title)) r.title = t.title; }
+    }
+  }
   $('loadbar').classList.remove('on');
   if (!r.ok) {
     $('site').textContent = 'NO MEDIA';
@@ -170,7 +180,33 @@ async function select(t) {
 async function job(label, msg, btn) {
   if (!cur.url) return;
   btn.classList.add('flash'); setTimeout(() => btn.classList.remove('flash'), 250);
-  await send({ type: 'job', label, title: cur.title, msg: { url: cur.url, ...msg } });
+  const st = cur.stream ? { stream_url: cur.stream.url, stream_text: cur.stream.text, referer: cur.url, name: msg.name || cur.title } : {};
+  await send({ type: 'job', label, title: cur.title, msg: { url: cur.url, ...st, ...msg } });
+}
+
+// Read the video playlist (m3u8 / mpd) the page's player already loaded. Its link token may have
+// expired already, so the text comes from the page's HTTP cache and is handed to the host.
+async function sniffStream() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab) return null;
+    const res = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: async () => {
+      const us = [...new Set(performance.getEntriesByType('resource').map(e => e.name).filter(u => /\.(m3u8|mpd)(\?|$)/i.test(u)))];
+      us.sort((a, b) => (/master|manifest|playlist/i.test(b) ? 1 : 0) - (/master|manifest|playlist/i.test(a) ? 1 : 0));
+      let first = null;
+      for (const u of us) {
+        try {
+          const r = await fetch(u, { cache: 'force-cache', credentials: 'include' });
+          if (!r.ok) continue;
+          const text = await r.text();
+          if (/#EXT-X-STREAM-INF|<MPD/.test(text)) return { url: u, text };
+          first = first || { url: u, text };
+        } catch (e) {}
+      }
+      return first;
+    } });
+    return (res || []).map(x => x.result).find(Boolean) || null;
+  } catch (e) { return null; }
 }
 $('bVideo').onclick = e => job('VIDEO ' + ($('q').value === 'best' ? 'BEST' : $('q').value + 'p') + ' ' + $('vf').value.toUpperCase(),
   { action: 'video', q: $('q').value, vf: $('vf').value }, e.currentTarget);
