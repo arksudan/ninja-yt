@@ -306,7 +306,7 @@ def git_update(apply):
     if not apply:
         return {'ok': True, 'behind': behind, 'remote': rv, 'mode': 'git'}
     if behind == 0:
-        return {'ok': True, 'behind': 0, 'remote': rv, 'updated': False, 'mode': 'git'}
+        return {'ok': True, 'behind': 0, 'remote': rv, 'local': local_version(), 'updated': False, 'mode': 'git'}
     p = git('pull', '--ff-only', '-q')
     if p.returncode != 0:
         return {'ok': False, 'error': (p.stderr.strip().splitlines() or ['git pull failed'])[-1]}

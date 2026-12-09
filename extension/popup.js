@@ -254,8 +254,12 @@ async function boot() {
     const u = await send({ type: 'update', apply: true });
     if (!u || !u.ok) return done('✗ ' + ((u && u.error) || 'failed').slice(0, 24));
     await chrome.storage.local.remove('updCheck');
-    if (u.updated) { b.textContent = '✓ RELOADING'; setTimeout(() => chrome.runtime.reload(), 400); }
-    else done('✓ LATEST');
+    // files on disk may already be newer than what Chrome is running (updated earlier, never reloaded)
+    const vt = v => String(v || '0').split('.').map(Number);
+    const older = (a, b) => { const x = vt(a), y = vt(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
+    const running = chrome.runtime.getManifest().version, onDisk = u.local || u.remote;
+    if (u.updated || (onDisk && older(running, onDisk))) { b.textContent = '✓ RELOADING'; setTimeout(() => chrome.runtime.reload(), 400); }
+    else done('✓ LATEST v' + running);
   };
   $('ver').onclick = () => { $('ver').textContent = 'checking…'; checkUpdate(true).catch(() => {}); };
   const v = chrome.runtime.getManifest().version;

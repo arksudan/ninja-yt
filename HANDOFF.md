@@ -203,3 +203,7 @@ The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfap
   - h264_mf
 - The reply carries `note: "converted vp9 to H.264 …"`.
 - **Verified:** https://www.instagram.com/p/DgdJjt8B_d-/ through the host came out as h264 1080x1920 yuv420p + aac.
+
+## v3.13 — UPDATE reloads a stale extension (2026-12-09)
+- **Bug:** the files on disk were already newer (3.12) than what Chrome was running (3.8), because the extension was never reloaded. The host compares disk with GitHub, so the button said "LATEST" and did nothing.
+- **Fix:** the popup compares `chrome.runtime.getManifest().version` (running) with the host's `local` (disk) or `remote` version, and calls `chrome.runtime.reload()` when the running version is older. In git mode the host now also returns `local`. The button shows "✓ LATEST v<running>".
