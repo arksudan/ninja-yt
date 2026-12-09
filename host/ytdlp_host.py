@@ -408,9 +408,48 @@ def media(msg):
     if p.returncode != 0:
         return fail(p)
     path = (p.stdout.strip().splitlines() or [''])[-1]
+    note = None
+    if path and msg['action'] == 'video' and vf in ('mp4', 'mov'):
+        note = to_h264(path)
     if path:
         reveal(path)
-    return {'ok': True, 'files': [os.path.basename(path)]}
+    r = {'ok': True, 'files': [os.path.basename(path)]}
+    if note:
+        r['note'] = note
+    return r
+
+
+# Codecs After Effects / Premiere / QuickTime cannot decode inside .mp4/.mov.
+# Instagram (and some other sites) only serve VP9, so AE imported those files as audio only.
+EDITOR_UNFRIENDLY = re.compile(r'Video:\s*(vp9|vp8|av1|libdav1d|libaom)', re.I)
+
+
+def to_h264(path):
+    """Re-encode the video track to H.264 when the editor-friendly mp4/mov holds VP9/AV1. Returns a note or None."""
+    probe = subprocess.run([FFMPEG, '-hide_banner', '-i', path], capture_output=True, text=True, encoding='utf-8', errors='replace')
+    m = EDITOR_UNFRIENDLY.search(probe.stderr or '')
+    if not m:
+        return None
+    encs = subprocess.run([FFMPEG, '-hide_banner', '-encoders'], capture_output=True, text=True, encoding='utf-8', errors='replace').stdout or ''
+    if 'libx264' in encs:
+        venc = ['-c:v', 'libx264', '-preset', 'medium', '-crf', '17', '-pix_fmt', 'yuv420p']
+    elif 'h264_videotoolbox' in encs:
+        venc = ['-c:v', 'h264_videotoolbox', '-q:v', '70', '-pix_fmt', 'yuv420p']
+    elif 'h264_mf' in encs:
+        venc = ['-c:v', 'h264_mf', '-b:v', '12M', '-pix_fmt', 'yuv420p']
+    else:
+        return f'video is {m.group(1)} and no H.264 encoder was found in ffmpeg — After Effects may read it as audio only'
+    root, ext = os.path.splitext(path)
+    tmp = root + '.h264tmp' + ext
+    enc = subprocess.run([FFMPEG, '-hide_banner', '-y', '-i', path, '-map', '0:v:0', '-map', '0:a?',
+                          *venc, '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', tmp],
+                         capture_output=True, text=True, encoding='utf-8', errors='replace')
+    if enc.returncode != 0 or not os.path.exists(tmp) or os.path.getsize(tmp) == 0:
+        try: os.remove(tmp)
+        except OSError: pass
+        return f'video is {m.group(1)}; converting to H.264 failed: ' + ((enc.stderr or '').strip().splitlines() or ['?'])[-1][:200]
+    os.replace(tmp, path)
+    return f'converted {m.group(1)} to H.264 for After Effects / Premiere'
 
 
 def extra(msg):

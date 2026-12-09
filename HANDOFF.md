@@ -194,3 +194,12 @@ The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfap
   3. Run `gh release create vX.Y NinjaYT-vX.Y-mac-win.zip`. The zip must contain a `NinjaYT/` folder.
 - **Verified:** a fake zip install at 3.9 reported `behind: 1, remote 3.10, mode release`, then updated itself to 3.10.
 - **macOS:** when the NinjaYT folder is in Desktop, Documents or Downloads, the browser cannot write there. The update returns an error that says to move the folder.
+
+## v3.12 — Instagram videos open in After Effects (2026-12-09)
+- **Cause:** Instagram serves its video only as DASH **VP9** in an mp4. After Effects, Premiere and QuickTime cannot decode VP9 or AV1, so AE imported the file as audio only.
+- **Fix:** host `media()` → `to_h264(path)`. After a `video` download to mp4/mov, the host probes with `ffmpeg -i`. When the video stream is vp9, vp8 or av1, it re-encodes in place to H.264 and AAC 256k with `+faststart`. The encoder is the first one available of:
+  - libx264 (crf 17, medium)
+  - h264_videotoolbox
+  - h264_mf
+- The reply carries `note: "converted vp9 to H.264 …"`.
+- **Verified:** https://www.instagram.com/p/DgdJjt8B_d-/ through the host came out as h264 1080x1920 yuv420p + aac.
