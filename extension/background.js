@@ -207,6 +207,10 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     buildReport(m.ctx || {}).then(report => reply({ report }));
     return true;
   }
+  if (m.type === 'localver') {
+    native({ action: 'local_version' }).then(reply);
+    return true;
+  }
   if (m.type === 'update') {
     native({ action: m.apply ? 'update_apply' : 'update_check' }).then(reply);
     return true;

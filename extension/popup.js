@@ -216,9 +216,19 @@ function fatal(msg) {
   $('targets').innerHTML = `<div class="empty" style="color:#ff2b1c">${esc(msg)}</div>`;
   $('title').textContent = msg;
 }
+const vOlder = (a, b) => { const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
+  return false; };
 async function checkUpdate(force) {
   const box = $('upd'), v = chrome.runtime.getManifest().version;
   $('ver').textContent = 'v' + v;
+  // files on disk already newer than what Chrome runs (updated but never reloaded): reload now, no click needed
+  const lv = await send({ type: 'localver' });
+  if (lv && lv.ok && lv.local && vOlder(v, lv.local)) {
+    $('ver').textContent = 'v' + v + ' → v' + lv.local + ' RELOADING…';
+    setTimeout(() => chrome.runtime.reload(), 600);
+    return;
+  }
   const k = 'updCheck', now = Date.now();
   let c = (await chrome.storage.local.get(k))[k];
   if (force || !c || now - c.t > 3600e3) {

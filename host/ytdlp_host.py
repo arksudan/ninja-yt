@@ -304,7 +304,7 @@ def git_update(apply):
     except Exception:
         rv = None
     if not apply:
-        return {'ok': True, 'behind': behind, 'remote': rv, 'mode': 'git'}
+        return {'ok': True, 'behind': behind, 'remote': rv, 'local': local_version(), 'mode': 'git'}
     if behind == 0:
         return {'ok': True, 'behind': 0, 'remote': rv, 'local': local_version(), 'updated': False, 'mode': 'git'}
     p = git('pull', '--ff-only', '-q')
@@ -485,6 +485,8 @@ def main():
             send(info(msg['url'], msg.get('referer')))
         elif a in ('video', 'audio'):
             send(media(msg))
+        elif a == 'local_version':   # version of the files on disk (Chrome may still run an older one)
+            send({'ok': True, 'local': local_version()})
         elif a in ('update_check', 'update_apply'):
             send(update(a == 'update_apply'))
         elif a in ('thumb', 'subs'):

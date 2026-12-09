@@ -207,3 +207,9 @@ The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfap
 ## v3.13 — UPDATE reloads a stale extension (2026-12-09)
 - **Bug:** the files on disk were already newer (3.12) than what Chrome was running (3.8), because the extension was never reloaded. The host compares disk with GitHub, so the button said "LATEST" and did nothing.
 - **Fix:** the popup compares `chrome.runtime.getManifest().version` (running) with the host's `local` (disk) or `remote` version, and calls `chrome.runtime.reload()` when the running version is older. In git mode the host now also returns `local`. The button shows "✓ LATEST v<running>".
+
+## v3.14 — automatic reload of a stale extension (2026-12-09)
+- **Host:** new action `local_version` returns the version in `extension/manifest.json` on disk. Git-mode `update_check` also returns `local`.
+- **Background:** new message `localver`.
+- **Popup:** on every open, if the running version is older than the disk version, it shows "vA → vB RELOADING…" and calls `chrome.runtime.reload()`. No click is needed, and there is no loop, because after the reload running = disk.
+- Works from 3.14 on. A Chrome still running ≤ 3.13 code needs one manual Reload in chrome://extensions.
