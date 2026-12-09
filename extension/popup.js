@@ -137,7 +137,7 @@ function fillSubs(info) {
 }
 
 async function select(t) {
-  cur = { url: t.url, title: t.title, info: null, stream: null };
+  cur = { url: t.url, title: t.title, info: null, stream: null, engine: null };
   renderTargets();
   setThumb(t.thumb);
   $('title').textContent = t.title || t.url;
@@ -146,6 +146,19 @@ async function select(t) {
   $('dur').textContent = '';
   $('loadbar').classList.add('on');
   fillQuality([]); fillSubs(null);
+  // aljazeera360: own downloader (no yt-dlp). Qualities come from the playlist the page's player loaded.
+  if (/(^|\.)aljazeera360\.com$/i.test(host(t.url))) {
+    const st = await sniffStream();
+    if (cur.url !== t.url) return;
+    $('loadbar').classList.remove('on');
+    if (!st) { $('site').textContent = 'AJ360'; $('meta').textContent = 'Play the video for a second, then open Ninja YT again'; return; }
+    const hs = [...new Set([...st.text.matchAll(/RESOLUTION=\d+x(\d+)/g)].map(m => +m[1]))].sort((a, b) => b - a);
+    cur.stream = st; cur.engine = 'hls';
+    $('site').textContent = 'AJ360 · NINJA HLS';
+    $('meta').textContent = [host(t.url), hs[0] ? 'MAX ' + hs[0] + 'p' : ''].filter(Boolean).join(' · ');
+    fillQuality(hs, Object.fromEntries(hs.map(h => [h, h + 'p'])));
+    return;
+  }
   let r = await send({ type: 'info', url: t.url });
   if (cur.url !== t.url) return;
   if (!r.ok && /unsupported url/i.test(r.error || '')) {
@@ -180,7 +193,7 @@ async function select(t) {
 async function job(label, msg, btn) {
   if (!cur.url) return;
   btn.classList.add('flash'); setTimeout(() => btn.classList.remove('flash'), 250);
-  const st = cur.stream ? { stream_url: cur.stream.url, stream_text: cur.stream.text, referer: cur.url, name: msg.name || cur.title } : {};
+  const st = cur.stream ? { stream_url: cur.stream.url, stream_text: cur.stream.text, referer: cur.url, name: msg.name || cur.title, ...(cur.engine ? { engine: cur.engine } : {}) } : {};
   await send({ type: 'job', label, title: cur.title, msg: { url: cur.url, ...st, ...msg } });
 }
 
@@ -333,3 +346,21 @@ async function boot() {
   select(targets[0]);
 }
 boot().catch(e => fatal('ERROR: ' + (e && e.message || e)));
+
+
+// ---------- save folder (default ~/Downloads; host opens the OS folder picker) ----------
+async function showOut() {
+  const { outDir } = await chrome.storage.local.get('outDir');
+  $('outPath').textContent = outDir || '~/Downloads';
+  $('outPath').title = outDir || 'Downloads';
+  $('outReset').hidden = !outDir;
+}
+$('outPick').onclick = async () => {
+  const b = $('outPick'); if (b.dataset.busy) return; b.dataset.busy = 1; b.textContent = '…';
+  const r = await send({ type: 'pickdir' });
+  delete b.dataset.busy; b.textContent = '📁 CHANGE';
+  if (r && r.ok && r.path) { await chrome.storage.local.set({ outDir: r.path }); showOut(); }
+  else if (r && !r.ok && r.error) $('outPath').textContent = '✗ ' + r.error;
+};
+$('outReset').onclick = async () => { await chrome.storage.local.remove('outDir'); showOut(); };
+showOut();

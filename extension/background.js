@@ -2,6 +2,9 @@
 const HOST = 'com.ytdlp.downloader';
 
 function native(msg) {
+  return chrome.storage.local.get('outDir').then(({ outDir }) => nativeRaw(outDir && !msg.out ? { ...msg, out: outDir } : msg));
+}
+function nativeRaw(msg) {
   return new Promise(resolve => {
     let done = false, port;
     try { port = chrome.runtime.connectNative(HOST); }
@@ -206,6 +209,10 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   }
   if (m.type === 'report') {   // popup asks for a report about its own failure
     buildReport(m.ctx || {}).then(report => reply({ report }));
+    return true;
+  }
+  if (m.type === 'pickdir') {
+    native({ action: 'pick_folder' }).then(reply);
     return true;
   }
   if (m.type === 'localver') {

@@ -151,6 +151,132 @@ def local_stream(msg):
     return 'file://' + quote(f.replace('\\', '/') if WIN else f)
 
 
+def parse_master(base, text):
+    """HLS master -> (variants [{h, bw, uri, audio}], audio groups {id: uri}). URIs made absolute."""
+    from urllib.parse import urljoin
+    attrs = lambda l: dict((k, v.strip('"')) for k, v in re.findall(r'([A-Z0-9-]+)=("[^"]*"|[^,]*)', l))
+    lines, variants, audio = text.splitlines(), [], {}
+    for i, l in enumerate(lines):
+        if l.startswith('#EXT-X-MEDIA:') and 'TYPE=AUDIO' in l:
+            a = attrs(l)
+            if a.get('URI'):
+                audio.setdefault(a.get('GROUP-ID'), urljoin(base, a['URI']))
+        elif l.startswith('#EXT-X-STREAM-INF:'):
+            a = attrs(l)
+            uri = next((x for x in lines[i + 1:] if x.strip() and not x.startswith('#')), None)
+            if uri:
+                h = int((a.get('RESOLUTION', '0x0').split('x') + ['0'])[1] or 0)
+                variants.append({'h': h, 'bw': int(a.get('BANDWIDTH', 0)), 'uri': urljoin(base, uri), 'audio': a.get('AUDIO')})
+    return variants, audio
+
+
+def _get(url, referer, tries=4, rng=None):
+    import urllib.request, time
+    if isinstance(url, tuple):
+        url, rng = url
+    req = urllib.request.Request(url, headers={**({'Range': 'bytes=%d-%d' % rng} if rng else {}), 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36',
+                                               'Referer': referer or '', 'Origin': (referer or '').rstrip('/').split('/video')[0]})
+    for i in range(tries):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                if rng and r.status != 206:   # server ignored Range: cut the slice out ourselves
+                    return r.read()[rng[0]:rng[1] + 1]
+                return r.read()
+        except Exception:
+            if i == tries - 1:
+                raise
+            time.sleep(1 + i)
+
+
+def hls_fetch_track(playlist_url, referer, dest):
+    """Download one HLS media playlist (fMP4 or TS, no encryption) into a single file: init + segments in order."""
+    from urllib.parse import urljoin
+    from concurrent.futures import ThreadPoolExecutor
+    text = _get(playlist_url, referer).decode('utf-8', 'replace')
+    if '#EXT-X-KEY' in text and 'METHOD=NONE' not in text:
+        raise RuntimeError('stream is encrypted (EXT-X-KEY) — cannot download')
+    # EXT-X-BYTERANGE: many segments are slices of one file, so each needs a Range header
+    init, segs, nxt, br = None, [], {}, None
+    def rng(spec, uri):
+        n, _, o = spec.partition('@')
+        start = int(o) if o else nxt.get(uri, 0)
+        nxt[uri] = start + int(n)
+        return (start, start + int(n) - 1)
+    for l in text.splitlines():
+        if l.startswith('#EXT-X-MAP:'):
+            m = re.search(r'URI="([^"]+)"', l)
+            b = re.search(r'BYTERANGE="([^"]+)"', l)
+            if m:
+                u = urljoin(playlist_url, m.group(1))
+                init = (u, rng(b.group(1), u)) if b else u
+        elif l.startswith('#EXT-X-BYTERANGE:'):
+            br = l.split(':', 1)[1].strip()
+        elif l.strip() and not l.startswith('#'):
+            u = urljoin(playlist_url, l.strip())
+            segs.append((u, rng(br, u)) if br else u)
+            br = None
+    if not segs:
+        raise RuntimeError('empty media playlist')
+    with open(dest, 'wb') as f:
+        if init:
+            f.write(_get(init, referer))
+        with ThreadPoolExecutor(8) as ex:
+            for chunk in ex.map(lambda u: _get(u, referer), segs):   # map keeps order
+                f.write(chunk)
+                if f.tell() > 200 * 1024 ** 3:
+                    raise RuntimeError('stream larger than 200 GB — stopped')
+    return len(segs)
+
+
+def hls_direct(msg):
+    """Ninja YT's own HLS downloader (aljazeera360): no yt-dlp. Python fetches the segments, ffmpeg only muxes."""
+    if not FFMPEG:
+        return {'ok': False, 'error': FFMPEG_MISSING}
+    import tempfile
+    ref = msg.get('referer') or msg.get('url') or ''
+    variants, audio = parse_master(msg['stream_url'], msg['stream_text'])
+    if not variants:
+        return {'ok': False, 'error': 'no video variants in the page playlist'}
+    q = str(msg.get('q') or 'best')
+    pool = [v for v in variants if q == 'best' or v['h'] <= int(q)] or variants
+    v = max(pool, key=lambda x: (x['h'], x['bw']))
+    name = re.sub(r'[\\/:*?"<>|\n\r\t]+', ' ', str(msg.get('name') or 'video')).strip()[:120] or 'video'
+    tmp = tempfile.mkdtemp(prefix='ninjayt-hls-')
+    try:
+        a_uri = audio.get(v['audio'])
+        if msg['action'] == 'audio':
+            src = os.path.join(tmp, 'a.mp4')
+            hls_fetch_track(a_uri or v['uri'], ref, src)
+            af = msg.get('af') if msg.get('af') in AF else 'mp3'
+            out = os.path.join(OUT, f'{name}.{af}')
+            codec = {'mp3': ['-c:a', 'libmp3lame', '-q:a', '0'], 'm4a': ['-c:a', 'aac', '-b:a', '256k']}.get(af, [])
+            cmd = [FFMPEG, '-hide_banner', '-y', '-i', src, '-vn', *codec, out]
+        else:
+            vf = msg.get('vf') if msg.get('vf') in ('mp4', 'mov', 'mkv') else 'mp4'
+            out = os.path.join(OUT, f'{name} [{v["h"]}p].{vf}')
+            vfile = os.path.join(tmp, 'v.mp4'); hls_fetch_track(v['uri'], ref, vfile)
+            ins, maps = ['-i', vfile], ['-map', '0:v:0']
+            if a_uri:
+                afile = os.path.join(tmp, 'a.mp4'); hls_fetch_track(a_uri, ref, afile)
+                ins += ['-i', afile]; maps += ['-map', '1:a:0']
+            else:
+                maps += ['-map', '0:a?']
+            cmd = [FFMPEG, '-hide_banner', '-y', *ins, *maps, '-c', 'copy', *(['-movflags', '+faststart'] if vf != 'mkv' else []), out]
+    except Exception as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        return {'ok': False, 'error': 'segment download failed: %s' % e}
+    p = run(cmd)
+    shutil.rmtree(tmp, ignore_errors=True)
+    if p.returncode != 0 or not os.path.exists(out):
+        return fail(p)
+    note = to_h264(out) if msg['action'] == 'video' else None
+    reveal(out)
+    r = {'ok': True, 'files': [os.path.basename(out)], 'engine': 'ninja-hls'}
+    if note:
+        r['note'] = note
+    return r
+
+
 def ytdlp(args, url, referer=None):
     """Run yt-dlp; if the site wants a login, retry with Chrome's cookies."""
     url, extra_args = fix_url(url)
@@ -273,6 +399,23 @@ def info(url, referer=None):
             'duration': d.get('duration'), 'site': d.get('extractor_key') or d.get('extractor'),
             'uploader': d.get('uploader') or d.get('channel'), 'heights': heights, 'qlabels': qlabels,
             'subs': subs, 'auto': auto[:200], 'lang': d.get('language')}
+
+
+def pick_folder():
+    """Open the OS folder picker (the host runs as the user, so this is a normal dialog)."""
+    if WIN:
+        ps = ('Add-Type -AssemblyName System.Windows.Forms;$d=New-Object System.Windows.Forms.FolderBrowserDialog;'
+              '$d.Description="Ninja YT: save downloads to";$d.ShowNewFolderButton=$true;'
+              'if($d.ShowDialog((New-Object System.Windows.Forms.Form -Property @{TopMost=$true}))-eq"OK"){[Console]::Out.Write($d.SelectedPath)}')
+        p = run(['powershell', '-NoProfile', '-STA', '-Command', ps], timeout=600)
+    else:
+        p = run(['osascript', '-e', 'POSIX path of (choose folder with prompt "Ninja YT: save downloads to" default location (path to downloads folder))'], timeout=600)
+    path = (p.stdout or '').strip().rstrip('/\\') if p.returncode == 0 else ''
+    if not path:
+        return {'ok': False, 'error': 'cancelled'} if p.returncode in (0, 1) else {'ok': False, 'error': (p.stderr or 'picker failed').strip()[:120]}
+    if not os.access(path, os.W_OK):
+        return {'ok': False, 'error': 'folder is not writable'}
+    return {'ok': True, 'path': path}
 
 
 def outname(msg):
@@ -501,10 +644,16 @@ def extra(msg):
 
 
 def main():
+    global OUT
     msg = read()
     try:
         a = msg.get('action')
-        if msg.get('stream_text') and msg.get('stream_url'):
+        o = msg.get('out')   # save folder chosen in the popup; fall back to ~/Downloads
+        if o and os.path.isdir(o) and os.access(o, os.W_OK):
+            OUT = o
+        if msg.get('engine') == 'hls' and a in ('video', 'audio'):
+            a = 'hls'
+        elif msg.get('stream_text') and msg.get('stream_url'):
             msg['referer'] = msg.get('referer') or msg.get('url')
             msg['url'] = local_stream(msg)
         if a == 'ping':
@@ -513,6 +662,10 @@ def main():
             send(diag())
         elif a == 'info':
             send(info(msg['url'], msg.get('referer')))
+        elif a == 'pick_folder':
+            send(pick_folder())
+        elif a == 'hls':
+            send(hls_direct(msg))
         elif a in ('video', 'audio'):
             send(media(msg))
         elif a == 'local_version':   # version of the files on disk (Chrome may still run an older one)

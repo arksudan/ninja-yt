@@ -242,3 +242,19 @@ The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfap
 - **Host:** `local_stream(msg)` writes the playlist to a temp file with all URIs made absolute (MPD gets a BaseURL). `msg.url` becomes `file://…`, and `ytdlp()` adds `--enable-file-urls`.
 - **Verified:** host info and a 144p download of the test episode came out as h264 + aac, 3093 s.
 - Still needed: the page must be open, and the player must have started.
+
+## v3.18 — own aljazeera360 downloader + save folder (2026-12-09)
+- **AJ360 (no yt-dlp).** On aljazeera360.com the popup skips `info`:
+  - It runs `sniffStream()` and reads the qualities from the master's `RESOLUTION=`. The badge shows "AJ360 · NINJA HLS".
+  - Jobs carry `engine:'hls'`. The host dispatches them to `hls_direct()`.
+- **Host `hls_direct()`:**
+  - `parse_master()` picks the highest variant ≤ q and its AUDIO group.
+  - `hls_fetch_track()` downloads init + segments with urllib, 8 in parallel and kept in order. It supports **EXT-X-BYTERANGE** (Range header, slicing if the server ignores Range), refuses EXT-X-KEY, and stops at 200 GB.
+  - ffmpeg only muxes (`-c copy`), then `to_h264` if needed.
+  - ffmpeg cannot read these segments itself: the CDN token gave 403.
+  - **Verified:** the 51-min test episode at 144p took 18 s, h264 + aac, 3093 s.
+  - An earlier build without byte-range support re-downloaded the whole file for every segment, reaching 60 GB of temp data. That is fixed; the temp data was deleted.
+- **Save folder:** a popup row "SAVE TO <path> 📁 CHANGE ↺", default ~/Downloads.
+  - The host action `pick_folder` opens the macOS `choose folder` or Windows FolderBrowserDialog. The choice is kept in `chrome.storage.local.outDir`.
+  - `background.native()` adds `out` to every host message. The host's `main()` sets the global `OUT` when that folder is writable.
+  - Images saved through `chrome.downloads` (Pinterest/Behance) still go to Downloads/Ninja YT.
