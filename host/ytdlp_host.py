@@ -2,7 +2,7 @@
 "true" '''\'
 # Shell part (Python sees a string): Chrome starts this file directly. Use a real python,
 # not Apple's /usr/bin/python3 stub, which dies when a GUI app like Chrome launches it.
-for p in /opt/homebrew/bin/python3 /usr/local/bin/python3 /Library/Frameworks/Python.framework/Versions/Current/bin/python3 /usr/bin/python3; do
+for p in "$HOME/Library/Application Support/NinjaYT/runtime/python/bin/python3" /opt/homebrew/bin/python3 /usr/local/bin/python3 /Library/Frameworks/Python.framework/Versions/Current/bin/python3 /usr/bin/python3; do
   [ -x "$p" ] && exec "$p" "$0" "$@"
 done
 exec python3 "$0" "$@"
@@ -34,7 +34,8 @@ if WIN:
     NOWIN = 0x08000000  # CREATE_NO_WINDOW: no console flashing for yt-dlp / ffmpeg
 else:
     LAD = ''
-    BINS = ['/opt/homebrew/bin', '/usr/local/bin', os.path.expanduser('~/.local/bin'), '/usr/bin']
+    # runtime/bin: yt-dlp + ffmpeg that Install.command downloads when Homebrew is not there
+    BINS = [os.path.expanduser('~/Library/Application Support/NinjaYT/runtime/bin'), '/opt/homebrew/bin', '/usr/local/bin', os.path.expanduser('~/.local/bin'), '/usr/bin']
     NOWIN = 0
 # Chrome starts the host with a bare PATH: add the usual install dirs so yt-dlp/ffmpeg are found.
 os.environ['PATH'] = os.pathsep.join(BINS + [os.environ.get('PATH', '')])

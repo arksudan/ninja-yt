@@ -21,9 +21,9 @@
    - لو الماك قال "cannot be opened": اضغط على الملف بالزر اليمين، واختار **Open**، وبعدين **Open** تاني.
    - بيفتح Terminal ويعمل الآتي:
      - بيربط الإضافة بـ Chrome الأول. الخطوة دي ما محتاجة بايثون.
-     - بيثبت `yt-dlp` و`ffmpeg` و`python` عن طريق Homebrew.
+     - بينزل `python` و`yt-dlp` و`ffmpeg` لو ما موجودين. ما محتاج Homebrew.
      - بيعمل اختبار.
-   - لو Homebrew ما مثبت، بيطلع ليك سطر `!!`. ثبت Homebrew من https://brew.sh، واضغط `Install.command` تاني.
+   - في الآخر بيفتح صفحة `chrome://extensions` وفولدر `extension`.
 3. في `chrome://extensions` شغل Developer mode، وبعدين اضغط **Load unpacked** واختار فولدر `extension`.
 4. اقفل Chrome كامل بـ Cmd+Q وافتحه تاني.
 

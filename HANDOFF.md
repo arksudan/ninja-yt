@@ -221,3 +221,13 @@ The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfap
   - The verify and self-test steps are skipped without python.
 - **New `Install.command`:** double-clickable in Finder and runs install.sh. If Gatekeeper blocks it: right-click → Open.
 - **`FRIEND-SETUP.md`:** the Mac steps now use Install.command.
+
+## v3.16 — one-click Mac install, no Homebrew (2026-12-09)
+- **`install.sh`** (run by `Install.command`): for each missing tool it downloads an official build into `~/Library/Application Support/NinjaYT/runtime`, checks its SHA-256, and removes the quarantine flag.
+  - python: python-build-standalone 3.12.16 (20261208), aarch64 or x86_64 → `runtime/python`. Checksum from SHA256SUMS.
+  - yt-dlp: `yt-dlp_macos` (latest) → `runtime/bin/yt-dlp`. Checksum from SHA2-256SUMS.
+  - ffmpeg: martin-riedl.de 9.1 static build, arm64 or amd64 → `runtime/bin/ffmpeg`. Checksum from its `.sha256` file.
+- Homebrew is no longer required. If brew already has yt-dlp, it is only upgraded.
+- **Host:** the launcher tries `runtime/python/bin/python3` first. `runtime/bin` comes first in PATH.
+- At the end the installer opens `chrome://extensions` and reveals the `extension` folder in Finder. Chrome does not allow skipping "Load unpacked".
+- **Verified:** the checksum lookups for all four files. The binary downloads themselves were not run on this machine.

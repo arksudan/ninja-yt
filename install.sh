@@ -22,14 +22,51 @@ esac
 if ! command -v brew >/dev/null 2>&1; then
   for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$b" ] && eval "$("$b" shellenv)"; done
 fi
+# ---- no Homebrew needed: download missing python / yt-dlp / ffmpeg into Application Support ----
+RT="$SUP/NinjaYT/runtime"; mkdir -p "$RT/bin"
+ARCH="$(uname -m)"
+fetch_ok() { curl -fL --retry 3 --progress-bar -o "$1" "$2"; }
+sha_ok() { [ "$(shasum -a 256 "$1" | cut -d' ' -f1)" = "$2" ] || { echo "!! checksum mismatch for $(basename "$1")"; rm -f "$1"; return 1; }; }
+have() { PATH="$RT/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" command -v "$1" >/dev/null 2>&1; }
+TMPD="$(mktemp -d)"
+if ! { for p in /opt/homebrew/bin/python3 /usr/local/bin/python3 "$RT/python/bin/python3"; do [ -x "$p" ] && "$p" -c 1 >/dev/null 2>&1 && exit 0; done; exit 1; }; then
+  PYREL=20261208; PYVER=3.12.16
+  [ "$ARCH" = arm64 ] && PA=aarch64 || PA=x86_64
+  PF="cpython-$PYVER+$PYREL-$PA-apple-darwin-install_only_stripped.tar.gz"
+  PBASE="https://github.com/astral-sh/python-build-standalone/releases/download/$PYREL"
+  echo "-- downloading python ($PA)…"
+  if fetch_ok "$TMPD/py.tgz" "$PBASE/$(printf '%s' "$PF" | sed 's/+/%2B/')" && fetch_ok "$TMPD/SHA256SUMS" "$PBASE/SHA256SUMS" \
+     && sha_ok "$TMPD/py.tgz" "$(grep " $PF\$" "$TMPD/SHA256SUMS" | cut -d' ' -f1)"; then
+    rm -rf "$RT/python" && tar -xzf "$TMPD/py.tgz" -C "$RT" && echo "   python ok"
+  else echo "!! python download failed"; WARN=1; fi
+fi
+if ! have yt-dlp; then
+  echo "-- downloading yt-dlp…"
+  YB="https://github.com/yt-dlp/yt-dlp/releases/latest/download"
+  if fetch_ok "$TMPD/yt-dlp_macos" "$YB/yt-dlp_macos" && fetch_ok "$TMPD/ysums" "$YB/SHA2-256SUMS" \
+     && sha_ok "$TMPD/yt-dlp_macos" "$(grep ' yt-dlp_macos$' "$TMPD/ysums" | cut -d' ' -f1)"; then
+    mv "$TMPD/yt-dlp_macos" "$RT/bin/yt-dlp" && chmod 755 "$RT/bin/yt-dlp" && echo "   yt-dlp ok"
+  else echo "!! yt-dlp download failed"; WARN=1; fi
+fi
+if ! have ffmpeg; then
+  echo "-- downloading ffmpeg…"
+  [ "$ARCH" = arm64 ] && FU="https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip" \
+                      || FU="https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffmpeg.zip"
+  if fetch_ok "$TMPD/ff.zip" "$FU" && fetch_ok "$TMPD/ff.sha" "$FU.sha256" && sha_ok "$TMPD/ff.zip" "$(cut -d' ' -f1 "$TMPD/ff.sha")"; then
+    unzip -qo "$TMPD/ff.zip" -d "$RT/bin" && chmod 755 "$RT/bin/ffmpeg" && echo "   ffmpeg ok"
+  else echo "!! ffmpeg download failed"; WARN=1; fi
+fi
+xattr -dr com.apple.quarantine "$RT" 2>/dev/null || true
+rm -rf "$TMPD"
+
 PY=""
-for p in "$(command -v brew >/dev/null 2>&1 && brew --prefix)/bin/python3" /opt/homebrew/bin/python3 /usr/local/bin/python3 "$(command -v python3)" /usr/bin/python3; do
+for p in "$RT/python/bin/python3" "$(command -v brew >/dev/null 2>&1 && brew --prefix)/bin/python3" /opt/homebrew/bin/python3 /usr/local/bin/python3 "$(command -v python3)" /usr/bin/python3; do
   if [ -n "$p" ] && [ -x "$p" ] && "$p" -c "import sys" >/dev/null 2>&1; then PY="$p"; break; fi
 done
 if [ -z "$PY" ]; then
   # keep going: the browser link below needs no python; the host itself does
   echo "!! No working python3 found. The browser link is still written, but downloads need python:"
-  echo "!!   install Homebrew (https://brew.sh), then: brew install python yt-dlp ffmpeg   — and run this again."
+  echo "!!   check the internet connection and run Install.command again."
   WARN=1
 else
   echo "-- python: $PY"
@@ -65,16 +102,8 @@ for d in "Google/Chrome" "Google/Chrome Beta" "Google/Chrome Canary" "Chromium" 
   fi
 done
 
-# ---- dependencies ----
-if command -v brew >/dev/null 2>&1; then
-  echo "-- installing / updating yt-dlp, ffmpeg, python (brew)"
-  brew install yt-dlp ffmpeg python 2>/dev/null || true
-  brew upgrade yt-dlp 2>/dev/null || true
-else
-  echo "!! Homebrew not found: host is linked, but yt-dlp/ffmpeg are needed for videos."
-  echo "!! Install Homebrew from https://brew.sh, then: brew install yt-dlp ffmpeg"
-  WARN=1
-fi
+# ---- dependencies: already downloaded above if missing; keep a Homebrew yt-dlp fresh ----
+command -v brew >/dev/null 2>&1 && brew list yt-dlp >/dev/null 2>&1 && brew upgrade yt-dlp >/dev/null 2>&1 || true
 
 # ---- verify ----
 echo "-- verify"
@@ -93,7 +122,7 @@ print("   " + ("OK  " if ok else "BAD ") + f + ("" if ok else "  -> path=%s" % j
 EOF
 done
 for t in yt-dlp ffmpeg; do
-  p="$(PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" command -v $t)"; echo "   $t: ${p:-NOT FOUND}"; [ -z "$p" ] && WARN=1
+  p="$(PATH="$RT/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" command -v $t)"; echo "   $t: ${p:-NOT FOUND}"; [ -z "$p" ] && WARN=1
 done
 
 echo "-- self test (should start with {\"ok\": true)"
@@ -106,3 +135,7 @@ echo "Now:"
 echo " 1) chrome://extensions -> Developer mode ON -> Load unpacked -> pick: $DIR/extension"
 echo "    (if already loaded: press its reload button)"
 echo " 2) Quit the browser fully (Cmd+Q) and open it again."
+
+# open the extensions page and the folder to pick for "Load unpacked"
+open -a "Google Chrome" "chrome://extensions" 2>/dev/null || true
+open -R "$DIR/extension" 2>/dev/null || true
