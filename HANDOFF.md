@@ -258,3 +258,9 @@ The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfap
   - The host action `pick_folder` opens the macOS `choose folder` or Windows FolderBrowserDialog. The choice is kept in `chrome.storage.local.outDir`.
   - `background.native()` adds `out` to every host message. The host's `main()` sets the global `OUT` when that folder is writable.
   - Images saved through `chrome.downloads` (Pinterest/Behance) still go to Downloads/Ninja YT.
+
+## v3.19 — UPDATE targets the folder the browser really loads (2026-12-09)
+- **Bug:** Chrome loaded `…/NinjaYT/extension` (an old 3.10 copy), while the host updated `…/yt-dlp-chrome`, the folder in `repo_path.txt`. Updates and Reloads never reached Chrome.
+- **Fix:** the host's `loaded_ext_dir()` reads `extensions.settings[<ID>].path` from every Chromium profile's `Secure Preferences`/`Preferences` (macOS and Windows locations). It takes the most recently written profile whose path still has a manifest. `REPO` becomes that folder's parent, so the git/release updater writes where the browser reads.
+- Falls back to `repo_path.txt` / the host's own folder when nothing is found.
+- **Note:** if that folder is in Desktop, Documents or Downloads on macOS, the update still hits TCC and returns the "move the folder" message.

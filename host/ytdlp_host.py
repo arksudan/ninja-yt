@@ -19,6 +19,37 @@ try:   # install.sh copied the host out of a macOS-protected folder: the git che
 except OSError:
     pass
 
+
+def loaded_ext_dir():
+    """The NinjaYT folder the browser really loads the extension from (read from the browser's own
+    profile settings), so ⟳ UPDATE updates that folder and not some other copy on the disk."""
+    ext_id = 'ejjbncibmbijlgpfapfkkdnpndfklpoe'
+    if WIN:
+        lad = os.environ.get('LOCALAPPDATA', '')
+        roots = [os.path.join(lad, *p.split('/'), 'User Data') for p in
+                 ('Google/Chrome', 'Google/Chrome Beta', 'Chromium', 'Microsoft/Edge', 'BraveSoftware/Brave-Browser')]
+    else:
+        sup = os.path.expanduser('~/Library/Application Support')
+        roots = [os.path.join(sup, p) for p in ('Google/Chrome', 'Google/Chrome Beta', 'Google/Chrome Canary', 'Chromium',
+                                                 'Microsoft Edge', 'BraveSoftware/Brave-Browser', 'Arc/User Data', 'Vivaldi')]
+    hits = []
+    for root in roots:
+        for prefs in glob.glob(os.path.join(root, '*', 'Secure Preferences')) + glob.glob(os.path.join(root, '*', 'Preferences')):
+            try:
+                with open(prefs, encoding='utf-8') as f:
+                    e = json.load(f).get('extensions', {}).get('settings', {}).get(ext_id) or {}
+            except Exception:
+                continue
+            path = e.get('path') or ''
+            if os.path.isabs(path) and os.path.exists(os.path.join(path, 'manifest.json')):
+                hits.append((os.path.getmtime(prefs), os.path.dirname(path)))   # path ends in /extension
+    return max(hits)[1] if hits else None
+
+
+_loaded = loaded_ext_dir()
+if _loaded and os.path.abspath(_loaded) != os.path.abspath(REPO):
+    REPO = _loaded
+
 if WIN:
     import msvcrt   # native messaging is binary: no \r\n translation on stdin/stdout
     msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
