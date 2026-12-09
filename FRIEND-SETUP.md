@@ -16,20 +16,16 @@
 5. لو حصل ايرور: اضغط دبل كليك على `doctor.bat`. التقرير بيتنسخ في الـ clipboard براهو.
 
 ## macOS — الخطوات
-1. فك ضغط `NinjaYT-friend.zip` في مكان ثابت، مثلاً `~/Applications/NinjaYT`. ما تشغلها من Downloads لو ح تمسحها.
-2. افتح Terminal وشغل:
-   ```bash
-   cd ~/Applications/NinjaYT && bash install.sh
-   ```
-   السكربت بعمل الآتي:
-   - بثبت `yt-dlp` و`ffmpeg` و`python` عن طريق Homebrew.
-   - بظبط مسار بايثون في الـ host حسب الجهاز، سواء Apple Silicon أو Intel.
-   - بربط الـ host بـ Chrome وBrave وEdge وArc.
-   - بعمل اختبار، ولازم يطلع `"ok": true`.
+1. فك ضغط الـ zip في مكان ثابت، مثلاً `~/Applications/NinjaYT`. ما تخليهو في Desktop ولا Documents ولا Downloads.
+2. اضغط دبل كليك على **`Install.command`**.
+   - لو الماك قال "cannot be opened": اضغط على الملف بالزر اليمين، واختار **Open**، وبعدين **Open** تاني.
+   - بيفتح Terminal ويعمل الآتي:
+     - بيربط الإضافة بـ Chrome الأول. الخطوة دي ما محتاجة بايثون.
+     - بيثبت `yt-dlp` و`ffmpeg` و`python` عن طريق Homebrew.
+     - بيعمل اختبار.
+   - لو Homebrew ما مثبت، بيطلع ليك سطر `!!`. ثبت Homebrew من https://brew.sh، واضغط `Install.command` تاني.
 3. في `chrome://extensions` شغل Developer mode، وبعدين اضغط **Load unpacked** واختار فولدر `extension`.
 4. اقفل Chrome كامل بـ Cmd+Q وافتحه تاني.
-
-لو Homebrew ما مثبت، ثبته من https://brew.sh أول حاجة.
 
 ## لو حصل أي ايرور
 - في الـ popup بيطلع مربع أحمر **PROBLEM**، أو زر **⧉ COPY REPORT** جنب الايرور في LOG أو في قائمة Pinterest.

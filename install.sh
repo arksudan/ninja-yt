@@ -27,10 +27,13 @@ for p in "$(command -v brew >/dev/null 2>&1 && brew --prefix)/bin/python3" /opt/
   if [ -n "$p" ] && [ -x "$p" ] && "$p" -c "import sys" >/dev/null 2>&1; then PY="$p"; break; fi
 done
 if [ -z "$PY" ]; then
-  echo "!! No working python3 found. Install Homebrew (https://brew.sh) then: brew install python   — and run this again."
-  exit 1
+  # keep going: the browser link below needs no python; the host itself does
+  echo "!! No working python3 found. The browser link is still written, but downloads need python:"
+  echo "!!   install Homebrew (https://brew.sh), then: brew install python yt-dlp ffmpeg   — and run this again."
+  WARN=1
+else
+  echo "-- python: $PY"
 fi
-echo "-- python: $PY"
 
 # ---- prepare the host ----
 # (no shebang rewrite: the host's first lines are a small sh launcher that picks a real python)
@@ -50,7 +53,9 @@ case "$DIR" in
 esac
 
 # ---- link the host to every Chromium browser (Chrome always, even if never opened yet) ----
-MANIFEST="$("$PY" -c 'import json,sys; print(json.dumps({"name":sys.argv[1],"description":"yt-dlp","path":sys.argv[2],"type":"stdio","allowed_origins":["chrome-extension://%s/" % sys.argv[3]]}))' "$NAME" "$RUNHOST" "$ID")"
+# plain shell (no python needed), with the path JSON-escaped
+JPATH="$(printf '%s' "$RUNHOST" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+MANIFEST="{\"name\":\"$NAME\",\"description\":\"yt-dlp\",\"path\":\"$JPATH\",\"type\":\"stdio\",\"allowed_origins\":[\"chrome-extension://$ID/\"]}"
 LINKED=0
 for d in "Google/Chrome" "Google/Chrome Beta" "Google/Chrome Canary" "Chromium" "BraveSoftware/Brave-Browser" "Microsoft Edge" "Arc/User Data" "Vivaldi"; do
   base="$SUP/$d"
@@ -75,6 +80,7 @@ fi
 echo "-- verify"
 for f in "$SUP"/*/NativeMessagingHosts/$NAME.json "$SUP"/*/*/NativeMessagingHosts/$NAME.json; do
   [ -f "$f" ] || continue
+  if [ -z "$PY" ]; then grep -q "$ID" "$f" && echo "   linked $f" || echo "   BAD $f"; continue; fi
   "$PY" - "$f" "$RUNHOST" "$ID" <<'EOF'
 import json, os, sys
 f, host, id_ = sys.argv[1:]
@@ -91,7 +97,7 @@ for t in yt-dlp ffmpeg; do
 done
 
 echo "-- self test (should start with {\"ok\": true)"
-"$PY" -c "import json,struct,sys;m=json.dumps({'action':'info','url':'https://www.youtube.com/watch?v=jNQXAC9IVRw'}).encode();sys.stdout.buffer.write(struct.pack('I',len(m))+m)" \
+[ -n "$PY" ] && "$PY" -c "import json,struct,sys;m=json.dumps({'action':'info','url':'https://www.youtube.com/watch?v=jNQXAC9IVRw'}).encode();sys.stdout.buffer.write(struct.pack('I',len(m))+m)" \
   | "$RUNHOST" | tail -c +5 | head -c 200; echo
 
 echo

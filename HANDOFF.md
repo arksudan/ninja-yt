@@ -213,3 +213,11 @@ The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfap
 - **Background:** new message `localver`.
 - **Popup:** on every open, if the running version is older than the disk version, it shows "vA → vB RELOADING…" and calls `chrome.runtime.reload()`. No click is needed, and there is no loop, because after the reload running = disk.
 - Works from 3.14 on. A Chrome still running ≤ 3.13 code needs one manual Reload in chrome://extensions.
+
+## v3.15 — macOS install that cannot skip the browser link (2026-12-09)
+- **Report from a user's Mac:** "Specified native messaging host not found". No `com.ytdlp.downloader.json` existed, so install.sh never ran or stopped early.
+- **`install.sh`:**
+  - The host manifest is now built in plain shell, with the path JSON-escaped. A missing python no longer exits before linking; it only warns.
+  - The verify and self-test steps are skipped without python.
+- **New `Install.command`:** double-clickable in Finder and runs install.sh. If Gatekeeper blocks it: right-click → Open.
+- **`FRIEND-SETUP.md`:** the Mac steps now use Install.command.
