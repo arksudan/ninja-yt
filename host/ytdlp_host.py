@@ -219,7 +219,7 @@ def _get(url, referer, tries=4, rng=None):
             time.sleep(1 + i)
 
 
-def hls_fetch_track(playlist_url, referer, dest):
+def hls_fetch_track(playlist_url, referer, dest, trim=None):
     """Download one HLS media playlist (fMP4 or TS, no encryption) into a single file: init + segments in order."""
     from urllib.parse import urljoin
     from concurrent.futures import ThreadPoolExecutor
@@ -227,7 +227,7 @@ def hls_fetch_track(playlist_url, referer, dest):
     if '#EXT-X-KEY' in text and 'METHOD=NONE' not in text:
         raise RuntimeError('stream is encrypted (EXT-X-KEY) — cannot download')
     # EXT-X-BYTERANGE: many segments are slices of one file, so each needs a Range header
-    init, segs, nxt, br = None, [], {}, None
+    init, segs, nxt, br, t, starts, dur = None, [], {}, None, 0.0, [], 0.0
     def rng(spec, uri):
         n, _, o = spec.partition('@')
         start = int(o) if o else nxt.get(uri, 0)
@@ -240,14 +240,26 @@ def hls_fetch_track(playlist_url, referer, dest):
             if m:
                 u = urljoin(playlist_url, m.group(1))
                 init = (u, rng(b.group(1), u)) if b else u
+        elif l.startswith('#EXTINF:'):
+            try:
+                dur = float(l.split(':', 1)[1].split(',')[0])
+            except ValueError:
+                dur = 0.0
         elif l.startswith('#EXT-X-BYTERANGE:'):
             br = l.split(':', 1)[1].strip()
         elif l.strip() and not l.startswith('#'):
             u = urljoin(playlist_url, l.strip())
             segs.append((u, rng(br, u)) if br else u)
+            starts.append((t, t + dur)); t += dur
             br = None
     if not segs:
         raise RuntimeError('empty media playlist')
+    offset = 0.0
+    if trim:   # download only the segments that overlap [a, b]
+        a, b = trim
+        keep = [i for i, (s0, s1) in enumerate(starts) if s1 > a and (b is None or s0 < b)] or [0]
+        offset = starts[keep[0]][0]
+        segs = segs[keep[0]:keep[-1] + 1]
     with open(dest, 'wb') as f:
         if init:
             f.write(_get(init, referer))
@@ -256,7 +268,7 @@ def hls_fetch_track(playlist_url, referer, dest):
                 f.write(chunk)
                 if f.tell() > 200 * 1024 ** 3:
                     raise RuntimeError('stream larger than 200 GB — stopped')
-    return len(segs)
+    return offset
 
 
 def hls_direct(msg):
@@ -275,24 +287,38 @@ def hls_direct(msg):
     tmp = tempfile.mkdtemp(prefix='ninjayt-hls-')
     try:
         a_uri = audio.get(v['audio'])
+        tr = trim_of(msg)
+        tag = (' (%s-%s)' % (tlabel(tr[0]), 'end' if tr[1] is None else tlabel(tr[1]))) if tr else ''
+        def cut(off):   # input options: seek inside the downloaded segments to the exact trim start / length
+            if not tr:
+                return []
+            return ['-ss', '%.3f' % max(0.0, tr[0] - off)] + (['-t', '%.3f' % (tr[1] - tr[0])] if tr[1] is not None else [])
         if msg['action'] == 'audio':
             src = os.path.join(tmp, 'a.mp4')
-            hls_fetch_track(a_uri or v['uri'], ref, src)
+            off = hls_fetch_track(a_uri or v['uri'], ref, src, tr)
             af = msg.get('af') if msg.get('af') in AF else 'mp3'
-            out = os.path.join(OUT, f'{name}.{af}')
+            out = os.path.join(OUT, f'{name}{tag}.{af}')
             codec = {'mp3': ['-c:a', 'libmp3lame', '-q:a', '0'], 'm4a': ['-c:a', 'aac', '-b:a', '256k']}.get(af, [])
-            cmd = [FFMPEG, '-hide_banner', '-y', '-i', src, '-vn', *codec, out]
+            cmd = [FFMPEG, '-hide_banner', '-y', *cut(off), '-i', src, '-vn', *codec, out]
         else:
             vf = msg.get('vf') if msg.get('vf') in ('mp4', 'mov', 'mkv') else 'mp4'
-            out = os.path.join(OUT, f'{name} [{v["h"]}p].{vf}')
-            vfile = os.path.join(tmp, 'v.mp4'); hls_fetch_track(v['uri'], ref, vfile)
-            ins, maps = ['-i', vfile], ['-map', '0:v:0']
+            out = os.path.join(OUT, f'{name} [{v["h"]}p]{tag}.{vf}')
+            vfile = os.path.join(tmp, 'v.mp4'); voff = hls_fetch_track(v['uri'], ref, vfile, tr)
+            ins, maps = [*cut(voff), '-i', vfile], ['-map', '0:v:0']
             if a_uri:
-                afile = os.path.join(tmp, 'a.mp4'); hls_fetch_track(a_uri, ref, afile)
-                ins += ['-i', afile]; maps += ['-map', '1:a:0']
+                afile = os.path.join(tmp, 'a.mp4'); aoff = hls_fetch_track(a_uri, ref, afile, tr)
+                ins += [*cut(aoff), '-i', afile]; maps += ['-map', '1:a:0']
             else:
                 maps += ['-map', '0:a?']
-            cmd = [FFMPEG, '-hide_banner', '-y', *ins, *maps, '-c', 'copy', *(['-movflags', '+faststart'] if vf != 'mkv' else []), out]
+            if tr:   # frame-exact cut: re-encode (H.264 + AAC, editor friendly)
+                encs = run([FFMPEG, '-hide_banner', '-encoders']).stdout or ''
+                venc = (['-c:v', 'libx264', '-preset', 'medium', '-crf', '17'] if 'libx264' in encs else
+                        ['-c:v', 'h264_videotoolbox', '-q:v', '70'] if 'h264_videotoolbox' in encs else
+                        ['-c:v', 'h264_mf', '-b:v', '12M'] if 'h264_mf' in encs else ['-c:v', 'copy'])
+                codec = [*venc, '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k']
+            else:
+                codec = ['-c', 'copy']
+            cmd = [FFMPEG, '-hide_banner', '-y', *ins, *maps, *codec, *(['-movflags', '+faststart'] if vf != 'mkv' else []), out]
     except Exception as e:
         shutil.rmtree(tmp, ignore_errors=True)
         return {'ok': False, 'error': 'segment download failed: %s' % e}
@@ -447,6 +473,23 @@ def pick_folder():
     if not os.access(path, os.W_OK):
         return {'ok': False, 'error': 'folder is not writable'}
     return {'ok': True, 'path': path}
+
+
+def trim_of(msg):
+    """msg['trim'] = [start, end|None] seconds -> (start, end) or None (whole video)."""
+    t = msg.get('trim')
+    try:
+        a = max(0.0, float(t[0] or 0)); b = None if t[1] is None else float(t[1])
+    except Exception:
+        return None
+    if b is not None and b <= a:
+        return None
+    return None if (a == 0 and b is None) else (a, b)
+
+
+def tlabel(x):
+    x = int(round(x)); h, m, s = x // 3600, x % 3600 // 60, x % 60
+    return ('%dh%02dm%02ds' % (h, m, s)) if h else ('%dm%02ds' % (m, s))
 
 
 def outname(msg):
@@ -605,6 +648,11 @@ def media(msg):
         args += ['-f', sel, '--merge-output-format', vf]
         if vf in ('mp4', 'mov'):
             args += ['--remux-video', vf]
+    tr = trim_of(msg)
+    if tr:   # only this part is downloaded; cuts are frame-exact (re-encoded around the cut points)
+        a, b = tr
+        args += ['--download-sections', '*%s-%s' % (a, 'inf' if b is None else b), '--force-keyframes-at-cuts']
+        args[args.index('-o') + 1] = args[args.index('-o') + 1].replace('.%(ext)s', ' (%s-%s).%%(ext)s' % (tlabel(a), 'end' if b is None else tlabel(b)))
     p = ytdlp(args, url, msg.get('referer'))
     if p.returncode != 0:
         return fail(p)

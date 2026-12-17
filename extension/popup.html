@@ -46,6 +46,13 @@
 </section>
 
 <section class="panel ctrls">
+  <div class="row" title="Download only this part (video and audio). Empty = whole video. 1:30, 90 or 1:02:15">
+    <label>TRIM</label>
+    <input id="tStart" class="tin" placeholder="START 0:00" inputmode="numeric">
+    <span class="tsep">→</span>
+    <input id="tEnd" class="tin" placeholder="END">
+    <a id="tClear" class="ubtn" hidden>✕</a>
+  </div>
   <div class="row">
     <label>VIDEO</label>
     <select id="q"><option value="best">BEST</option></select>

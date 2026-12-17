@@ -103,3 +103,7 @@ select:focus{border-color:var(--cyan)}
 .outrow{display:flex;align-items:center;gap:6px;padding:5px 12px;border-bottom:1px solid #12303d;font-size:9px;letter-spacing:.1em}
 .outrow .ol{color:var(--cyan);font-weight:700;white-space:nowrap}
 .outrow .op{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left;color:#cfe;opacity:.85}
+
+.tin{flex:1;min-width:0;height:28px;background:#081420;color:var(--txt);border:1px solid var(--line2);font:inherit;padding:0 6px;outline:none}
+.tin:focus{border-color:var(--cyan)}.tin.bad{border-color:#ff3b5c}
+.tsep{color:var(--cyan);font-size:11px}

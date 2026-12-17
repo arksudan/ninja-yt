@@ -193,6 +193,9 @@ async function select(t) {
 async function job(label, msg, btn) {
   if (!cur.url) return;
   btn.classList.add('flash'); setTimeout(() => btn.classList.remove('flash'), 250);
+  const tr = readTrim();
+  if (tr === false) return;   // invalid times: inputs are marked red
+  if (tr) { msg = { ...msg, trim: tr }; label += ' ✂ ' + fmtT(tr[0]) + '–' + (tr[1] == null ? 'END' : fmtT(tr[1])); }
   const st = cur.stream ? { stream_url: cur.stream.url, stream_text: cur.stream.text, referer: cur.url, name: msg.name || cur.title, ...(cur.engine ? { engine: cur.engine } : {}) } : {};
   await send({ type: 'job', label, title: cur.title, msg: { url: cur.url, ...st, ...msg } });
 }
@@ -364,3 +367,26 @@ $('outPick').onclick = async () => {
 };
 $('outReset').onclick = async () => { await chrome.storage.local.remove('outDir'); showOut(); };
 showOut();
+
+
+// ---------- trim: download only [start, end] ----------
+const parseT = v => {   // "1:02:15", "1:30", "90", "90.5" -> seconds; '' -> null; bad -> NaN
+  v = String(v || '').trim().replace(',', '.');
+  if (!v) return null;
+  if (!/^\d+(\.\d+)?$|^\d+(:\d{1,2}){1,2}(\.\d+)?$/.test(v)) return NaN;
+  return v.split(':').reduce((a, x) => a * 60 + parseFloat(x), 0);
+};
+const fmtT = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+function readTrim() {
+  const a = parseT($('tStart').value), b = parseT($('tEnd').value);
+  const dur = cur.info?.duration;
+  const badA = Number.isNaN(a) || (a != null && dur && a >= dur);
+  const badB = Number.isNaN(b) || (b != null && (b <= (a || 0)));
+  $('tStart').classList.toggle('bad', !!badA); $('tEnd').classList.toggle('bad', !!badB);
+  if (badA || badB) return false;
+  if (a == null && b == null) return null;
+  return [a || 0, b == null || (dur && b >= dur) ? null : b];
+}
+for (const id of ['tStart', 'tEnd']) $(id).oninput = () => { $('tClear').hidden = !$('tStart').value && !$('tEnd').value; $(id).classList.remove('bad'); };
+$('tClear').onclick = () => { $('tStart').value = $('tEnd').value = ''; $('tClear').hidden = true; readTrim(); };
