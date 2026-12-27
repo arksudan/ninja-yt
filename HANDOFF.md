@@ -264,3 +264,15 @@ The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfap
 - **Fix:** the host's `loaded_ext_dir()` reads `extensions.settings[<ID>].path` from every Chromium profile's `Secure Preferences`/`Preferences` (macOS and Windows locations). It takes the most recently written profile whose path still has a manifest. `REPO` becomes that folder's parent, so the git/release updater writes where the browser reads.
 - Falls back to `repo_path.txt` / the host's own folder when nothing is found.
 - **Note:** if that folder is in Desktop, Documents or Downloads on macOS, the update still hits TCC and returns the "move the folder" message.
+
+## v3.21 — X (Twitter): photos, GIFs, videos and bulk images (2026-12-27)
+- **New `extension/x.js`** (x.com, twitter.com), same UI as behance.js: top-layer popover, closed shadow root, tone-based icon colour.
+  - X lays an empty photo link next to the image, so `targetAt()` finds media by pointer position, widening through `ROOTS`. It does not use `data-testid`, which the logged-out site no longer has.
+  - **Photo:** sizes orig/4096x4096/large/medium/small from `pbs.twimg.com/media/<id>.<ext>?name=<size>`, plus "ALL n IN POST".
+  - **Video:** a normal yt-dlp job on the post URL. The poster URL holds the media id, sent as `media_id`, so a post with several videos downloads the clicked one.
+  - **GIF:** direct `video.twimg.com/tweet_video/<key>.mp4`, built from the poster.
+- **Bulk button (images only):** on a post it saves that post's images. On a profile it scrolls and collects that user's own images. On home, search, bookmarks and lists it takes everything. X removes off-screen posts from the page, so it collects while scrolling; a click on "STOP & SAVE n" ends the scan. Files go to `Downloads/Ninja YT/X @user/`.
+- **Host:** `media()` adds `--match-filters id=<media_id>`, and reruns without it when nothing matched.
+- **Manifest:** host permission `https://pbs.twimg.com/*` for the tone check.
+- **Verified:** host download of the 2nd video of a two-video post, and the no-match fallback. On live x.com, logged out and with a stubbed extension API: video, photo, 2-photo post, post button, profile scan with stop.
+- **Not verified:** logged-in X, GIFs, the photo lightbox, and the script inside the installed extension.

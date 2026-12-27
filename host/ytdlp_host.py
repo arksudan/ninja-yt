@@ -653,7 +653,12 @@ def media(msg):
         a, b = tr
         args += ['--download-sections', '*%s-%s' % (a, 'inf' if b is None else b), '--force-keyframes-at-cuts']
         args[args.index('-o') + 1] = args[args.index('-o') + 1].replace('.%(ext)s', ' (%s-%s).%%(ext)s' % (tlabel(a), 'end' if b is None else tlabel(b)))
-    p = ytdlp(args, url, msg.get('referer'))
+    mid = str(msg.get('media_id') or '')
+    p = None
+    if mid.isdigit():   # X post with several videos: take the one that was clicked (yt-dlp's entry id = X media id)
+        p = ytdlp(args + ['--match-filters', 'id=' + mid], url, msg.get('referer'))
+    if p is None or (p.returncode == 0 and not p.stdout.strip()):
+        p = ytdlp(args, url, msg.get('referer'))
     if p.returncode != 0:
         return fail(p)
     path = (p.stdout.strip().splitlines() or [''])[-1]
