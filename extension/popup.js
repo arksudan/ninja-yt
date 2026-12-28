@@ -136,6 +136,7 @@ function fillSubs(info) {
   sl.value = pick || sl.options[0].value;
 }
 
+const THUMB_LABEL = $('bThumb').textContent;
 async function select(t) {
   cur = { url: t.url, title: t.title, info: null, stream: null, engine: null };
   renderTargets();
@@ -146,6 +147,25 @@ async function select(t) {
   $('dur').textContent = '';
   $('loadbar').classList.add('on');
   fillQuality([]); fillSubs(null);
+  $('bThumb').textContent = THUMB_LABEL;
+  // Instagram posts: photo posts have no video for yt-dlp to read, so ask for the post's media first
+  if (/instagram\.com\/(?:[^/?#]+\/)?(?:p|reels?|tv)\/[\w-]+/.test(t.url)) {
+    const g = await send({ type: 'ig', url: t.url });
+    if (cur.url !== t.url) return;
+    const imgs = g && g.ok ? g.items.filter(x => x.kind === 'image') : [];
+    if (imgs.length) {
+      const vids = g.items.filter(x => x.kind === 'video');
+      cur.ig = { imgs: imgs.length, vids: vids.map(x => x.id) };
+      $('loadbar').classList.remove('on');
+      cur.title = '@' + g.user + ' ' + g.code;
+      setThumb(imgs[0].url);
+      $('title').textContent = cur.title;
+      $('site').textContent = 'INSTAGRAM';
+      $('meta').textContent = imgs.length + ' IMAGES' + (vids.length ? ' · ' + vids.length + ' VIDEOS' : '');
+      $('bThumb').textContent = '⬇ DOWNLOAD ' + (imgs.length > 1 ? 'ALL ' + imgs.length + ' IMAGES' : 'IMAGE');
+      return;
+    }
+  }
   // aljazeera360: own downloader (no yt-dlp). Qualities come from the playlist the page's player loaded.
   if (/(^|\.)aljazeera360\.com$/i.test(host(t.url))) {
     const st = await sniffStream();
@@ -193,6 +213,11 @@ async function select(t) {
 async function job(label, msg, btn) {
   if (!cur.url) return;
   btn.classList.add('flash'); setTimeout(() => btn.classList.remove('flash'), 250);
+  if (cur.ig && (msg.action === 'video' || msg.action === 'audio') && !msg.media_id) {   // mixed post: one job per video
+    if (!cur.ig.vids.length) { $('meta').textContent = 'NO VIDEO IN THIS POST — USE THE IMAGE BUTTON'; return; }
+    for (const id of cur.ig.vids) await job(label, { ...msg, media_id: id, name: cur.title }, btn);
+    return;
+  }
   const tr = readTrim();
   if (tr === false) return;   // invalid times: inputs are marked red
   if (tr) { msg = { ...msg, trim: tr }; label += ' ✂ ' + fmtT(tr[0]) + '–' + (tr[1] == null ? 'END' : fmtT(tr[1])); }
@@ -228,6 +253,11 @@ $('bVideo').onclick = e => job('VIDEO ' + ($('q').value === 'best' ? 'BEST' : $(
   { action: 'video', q: $('q').value, vf: $('vf').value }, e.currentTarget);
 $('bAudio').onclick = e => job('AUDIO ' + $('af').value.toUpperCase(), { action: 'audio', af: $('af').value }, e.currentTarget);
 $('bThumb').onclick = async e => {
+  if (cur.ig) {
+    const b = e.currentTarget; b.classList.add('flash'); setTimeout(() => b.classList.remove('flash'), 250);
+    await send({ type: 'igall', url: cur.url, title: cur.title });
+    return;
+  }
   const t = targets.find(x => x.url === cur.url);
   const pin = (cur.info?.thumb || t?.thumb || '');
   if (/i\.pinimg\.com\//.test(pin)) {   // Pinterest: grab the original image directly

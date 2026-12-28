@@ -625,6 +625,41 @@ def update(apply):
         return {'ok': False, 'error': f'update failed: {e}'}
 
 
+def ig_size(u):
+    """Rank an Instagram image URL: no size tag in stp = the full upload; a crop (cX.Y.W.H) loses."""
+    stp = (re.search(r'[?&]stp=([^&]*)', u) or [None, ''])[1]
+    m = re.search(r'(?:^|_)[sp](\d+)x(\d+)', stp)
+    return (0 if re.search(r'(?:^|_)c\d+\.', stp) else 1, int(m.group(1)) if m else 10 ** 6)
+
+
+def ig_post(msg):
+    """Every photo / video of an Instagram post. yt-dlp fails on photo posts ("No video formats found")
+    but still knows their images when told to ignore that."""
+    if not YTDLP:
+        return {'ok': False, 'error': YTDLP_MISSING}
+    m = re.search(r'instagram\.com/(?:[^/?#]+/)?(?:p|reels?|tv)/([\w-]+)', msg['url'])
+    if not m:
+        return {'ok': False, 'error': 'not an Instagram post link'}
+    p = ytdlp(['--ignore-no-formats-error', '-J'], 'https://www.instagram.com/p/%s/' % m.group(1))
+    try:
+        d = json.loads(p.stdout)
+    except ValueError:
+        d = None
+    if not d:
+        return fail(p)
+    items = []
+    for e in (d.get('entries') if d.get('_type') == 'playlist' else [d]) or []:
+        if not e:
+            continue
+        urls = [t['url'] for t in e.get('thumbnails') or [] if t.get('url')]
+        items.append({'id': e.get('id'), 'kind': 'video' if e.get('formats') else 'image',
+                      'url': max(urls, key=ig_size) if urls else None,
+                      'files': sorted({u.split('?')[0].rsplit('/', 1)[-1] for u in urls})})
+    if not items:
+        return fail(p)
+    return {'ok': True, 'code': m.group(1), 'user': d.get('channel') or d.get('uploader') or 'instagram', 'items': items}
+
+
 def media(msg):
     if not YTDLP:
         return {'ok': False, 'error': YTDLP_MISSING}
@@ -655,8 +690,9 @@ def media(msg):
         args[args.index('-o') + 1] = args[args.index('-o') + 1].replace('.%(ext)s', ' (%s-%s).%%(ext)s' % (tlabel(a), 'end' if b is None else tlabel(b)))
     mid = str(msg.get('media_id') or '')
     p = None
-    if mid.isdigit():   # X post with several videos: take the one that was clicked (yt-dlp's entry id = X media id)
-        p = ytdlp(args + ['--match-filters', 'id=' + mid], url, msg.get('referer'))
+    if re.fullmatch(r'[\w-]+', mid):   # post with several media (X, Instagram): take the one that was clicked
+        extra_a = ['--ignore-no-formats-error'] if 'instagram.com/' in url else []   # photos in the same post are not errors
+        p = ytdlp(args + extra_a + ['--match-filters', 'id="%s"' % mid], url, msg.get('referer'))
     if p is None or (p.returncode == 0 and not p.stdout.strip()):
         p = ytdlp(args, url, msg.get('referer'))
     if p.returncode != 0:
@@ -746,6 +782,8 @@ def main():
             send(diag())
         elif a == 'info':
             send(info(msg['url'], msg.get('referer')))
+        elif a == 'ig_post':
+            send(ig_post(msg))
         elif a == 'pick_folder':
             send(pick_folder())
         elif a == 'hls':

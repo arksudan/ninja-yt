@@ -132,6 +132,43 @@ async function patchJob(id, patch) {
   if (i >= 0) { Object.assign(j[i], patch); await putJobs(j); }
 }
 
+function dlOne(m, where) {
+  return new Promise(reply => {
+    const ext = (m.url.match(/\.(jpe?g|png|gif|webp|mp4)(?:$|\?)/i) || [, 'jpg'])[1];
+    const base = String(m.name || 'image').replace(/[\\/:*?"<>|\n\r\t~]+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 90) || 'image';
+    const id8 = (m.url.match(/\/([0-9a-f]{8})[0-9a-f]*\.\w+$/) || [, Date.now().toString(36)])[1];
+    const ctx = { where, label: 'image download (chrome.downloads)', request: { url: m.url, name: m.name }, skipDiag: true };
+    const fail = async (error, extra) => reply(await withReport({ ok: false, error, ...extra }, ctx));
+    const sub = m.folder ? String(m.folder).replace(/[\\/:*?"<>|\n\r\t~]+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 80) + '/' : '';
+    chrome.downloads.download({ url: m.url, filename: `Ninja YT/${sub}${base} [${id8}].${ext}`, conflictAction: 'uniquify' }, id => {
+      if (chrome.runtime.lastError || id === undefined) return fail(chrome.runtime.lastError?.message || 'download failed');
+      const watch = d => {
+        if (d.id !== id || !d.state) return;
+        if (d.state.current === 'complete') { chrome.downloads.onChanged.removeListener(watch); reply({ ok: true }); }
+        if (d.state.current === 'interrupted') {
+          chrome.downloads.onChanged.removeListener(watch);
+          chrome.downloads.search({ id }, ([it]) => {
+            chrome.downloads.erase({ id });
+            fail('not available', { download_error: it?.error || '?', final_url: it?.finalUrl || '' });
+          });
+        }
+      };
+      chrome.downloads.onChanged.addListener(watch);
+    });
+  });
+}
+
+// photos + videos of an Instagram post (image links expire, so keep the answer for 30 minutes only)
+async function igPost(url, where) {
+  const code = (String(url).match(/\/(?:p|reels?|tv)\/([\w-]+)/) || [])[1], key = 'ig:' + code;
+  const c = (await chrome.storage.session.get(key))[key];
+  if (c && Date.now() - c.t < 18e5) return c.r;
+  const request = { action: 'ig_post', url };
+  const r = await native(request);
+  if (r.ok) await chrome.storage.session.set({ [key]: { t: Date.now(), r } });
+  return withReport(r, { where, label: 'read Instagram post', request });
+}
+
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   const where = sender.tab ? 'page ' + (sender.tab.url || '') : 'popup';
   if (m.type === 'ping') {
@@ -171,27 +208,28 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     return true;
   }
   if (m.type === 'dl') {
-    const ext = (m.url.match(/\.(jpe?g|png|gif|webp|mp4)(?:$|\?)/i) || [, 'jpg'])[1];
-    const base = String(m.name || 'image').replace(/[\\/:*?"<>|\n\r\t~]+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 90) || 'image';
-    const id8 = (m.url.match(/\/([0-9a-f]{8})[0-9a-f]*\.\w+$/) || [, Date.now().toString(36)])[1];
-    const ctx = { where, label: 'image download (chrome.downloads)', request: { url: m.url, name: m.name }, skipDiag: true };
-    const fail = async (error, extra) => reply(await withReport({ ok: false, error, ...extra }, ctx));
-    const sub = m.folder ? String(m.folder).replace(/[\\/:*?"<>|\n\r\t~]+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 80) + '/' : '';
-    chrome.downloads.download({ url: m.url, filename: `Ninja YT/${sub}${base} [${id8}].${ext}`, conflictAction: 'uniquify' }, id => {
-      if (chrome.runtime.lastError || id === undefined) return fail(chrome.runtime.lastError?.message || 'download failed');
-      const watch = d => {
-        if (d.id !== id || !d.state) return;
-        if (d.state.current === 'complete') { chrome.downloads.onChanged.removeListener(watch); reply({ ok: true }); }
-        if (d.state.current === 'interrupted') {
-          chrome.downloads.onChanged.removeListener(watch);
-          chrome.downloads.search({ id }, ([it]) => {
-            chrome.downloads.erase({ id });
-            fail('not available', { download_error: it?.error || '?', final_url: it?.finalUrl || '' });
-          });
-        }
-      };
-      chrome.downloads.onChanged.addListener(watch);
-    });
+    dlOne(m, where).then(reply);
+    return true;
+  }
+  if (m.type === 'ig') {
+    igPost(m.url, where).then(reply);
+    return true;
+  }
+  if (m.type === 'igall') {   // popup: every photo of an Instagram post, as one job in the log
+    (async () => {
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      await putJobs([...await getJobs(), { id, label: 'INSTAGRAM IMAGES', title: m.title || m.url, state: 'run', t: Date.now() }]);
+      reply({ id });
+      const r = await igPost(m.url, where);
+      if (!r.ok) return patchJob(id, { state: 'err', text: r.error, report: r.report });
+      let ok = 0; const bad = [], imgs = r.items.map((x, n) => [x, n + 1]).filter(([x]) => x.kind === 'image' && x.url);
+      for (const [x, n] of imgs) {
+        const q = await dlOne({ url: x.url, name: `@${r.user} ${r.code}_${n}`, folder: 'Instagram @' + r.user }, where);
+        q.ok ? ok++ : bad.push(q.report || q.error);
+      }
+      await patchJob(id, bad.length ? { state: 'err', text: `${ok} saved, ${bad.length} failed`, report: bad.join('\n\n') }
+        : { state: 'done', text: `${ok} images → Downloads/Ninja YT/Instagram @${r.user}` });
+    })();
     return true;
   }
   if (m.type === 'tone') {   // is this picture mostly light? (Behance CDN has no CORS, so pages cannot read its pixels)

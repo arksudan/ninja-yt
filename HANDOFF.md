@@ -276,3 +276,14 @@ The extension ID is fixed through the `key` in the manifest: `ejjbncibmbijlgpfap
 - **Manifest:** host permission `https://pbs.twimg.com/*` for the tone check.
 - **Verified:** host download of the 2nd video of a two-video post, and the no-match fallback. On live x.com, logged out and with a stubbed extension API: video, photo, 2-photo post, post button, profile scan with stop.
 - **Not verified:** logged-in X, GIFs, the photo lightbox, and the script inside the installed extension.
+
+## v3.22 — Instagram photos, carousels and videos (2026-12-28)
+- **Report:** popup on a photo post gave "No video formats found". yt-dlp treats photo posts as failed videos.
+- **Host `ig_post`:** runs yt-dlp with `--ignore-no-formats-error -J` and returns `{code, user, items:[{id, kind, url, files}]}`. `ig_size()` picks the full-size image from the `stp=` tag in the URL, because the thumbnail order varies. `files` are the CDN file names, used to match the picture on screen.
+- **`media()`:** `media_id` now accepts any `[\w-]+` id and is quoted in the filter. On Instagram it also ignores photo entries.
+- **New `extension/instagram.js`** (posts, feed, profile grid, reels): hover icon like Pinterest. Menu: ORIGINAL for the photo under the mouse, "ALL n IMAGES IN POST", or the video qualities. When the post cannot be read (stories, private), it offers SAVE SHOWN SIZE.
+- **Background:** `dl` moved into `dlOne()`. New messages: `ig` (cached 30 min, links expire) and `igall` (all photos as one log job).
+- **Popup:** on a post with photos, the image button becomes "DOWNLOAD ALL n IMAGES". In mixed posts VIDEO runs one job per video.
+- **Files:** `Downloads/Ninja YT/Instagram @user/`. Some posts only exist as WebP and are saved as .webp.
+- **Verified:** host on the reported post (6 photos), a 5-photo post, a reel, and the 3rd video of a 3-video post. Live instagram.com, logged out and with a stubbed extension API: post, second slide, profile grid. Popup with a stubbed Chrome API.
+- **Not verified:** logged-in Instagram, the feed, stories, a mixed photo+video post, and the script inside the installed extension.
